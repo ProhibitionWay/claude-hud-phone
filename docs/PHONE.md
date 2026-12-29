@@ -36,13 +36,18 @@ PC to phone, only what has changed: `hello{address}`, `hub{set:{tabs[{key,name,s
 `items{first,from,list}`, `live{add?,text,thinking}`, `back{text,pictures}`, `closed{key}`, `answer{n,v|error}`.
 
 Phone to PC, `{"n","do","key",…}`, each gets an `answer`: see, projects, open, chat, close{sure}, say{text,pictures}, stop, go_on, answer{id,value,reason,answers}, new_chat,
-resume, unpark, model, effort, mode, auto, detail{value}, agents{on}, send_now, take_back, stop_task, ask_me, ask_idle, timed{text,when|idle}, timed_now, timed_drop,
+resume, unpark, model, effort, mode, auto, detail{value}, settings{look}, set{id,value}, agents{on}, send_now, take_back, stop_task, ask_me, ask_idle, timed{text,when|idle}, timed_now, timed_drop,
 todo{group,title,line,tidy}, todo_make{over}, cleanup, rewind{item}, rewind_choose, earlier, more{what,item,n}, files, diff, search{text,all}, upload{name,data}.
 
 Times (`since`) are Unix seconds of the PC.
 
+## Settings of a project
+"Project settings" in the side panel. `settings` answers with `{reading,groups:[{title,about,rows:[{id,name,about,value,choices}|{id,name,about,text,hint}]}]}`, `set` changes one and
+answers the same; an empty value is "App default". All names come from the PC (`app/phone/choices.rs`), so a new setting needs no new app. `reading`: the PC still asks Claude for the
+skills; the app asks again each second. Left out on purpose: admin rights, permission rules, MCP servers (they give Claude more power), Remote Control.
+
 ## What a phone can never do
-Commands behind `!`, "Always allow", a permission mode that asks less than the present one, open a folder that is not in the list of projects, read a file by its
+Switch on admin rights, change permission rules or MCP servers. Commands behind `!`, "Always allow", a permission mode that asks less than the present one, open a folder that is not in the list of projects, read a file by its
 path, terminal screens, forms of MCP servers. The PC refuses it, whatever the app says; it writes a list of what each phone has done (`phones.log`).
 
 ## Build

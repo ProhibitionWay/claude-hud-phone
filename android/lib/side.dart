@@ -60,6 +60,11 @@ class Side extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(child: Press('Commands', here ? commands : null, about: 'Every command of Claude, by a tap')),
             ]),
+            // A PC before v0.89.0 has no such page.
+            if (t['settings'] == true) ...[
+              const SizedBox(height: 6),
+              Press('Project settings', here ? () => _go(context, ProjectSettings(pc)) : null, about: 'Assets, name, context limit, checks and skills'),
+            ],
             const SizedBox(height: 6),
             Row(children: [
               Expanded(child: Text('Claude HUD ${pc.hub['version'] ?? ''}', style: s.small)),

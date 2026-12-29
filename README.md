@@ -36,7 +36,9 @@ when Claude has a question; tap the notification to go to that tab. Android show
 
 ## Not in the app
 
-Terminal screens, plugins and sign-in, admin rights.
+Terminal screens, plugins and sign-in, admin rights, permission rules and MCP servers.
+
+**Project settings** (side panel; Claude HUD v0.89.0 or newer on the PC): asset generation, name, context limit, checks and skills of the project on screen.
 
 ## For developers
 

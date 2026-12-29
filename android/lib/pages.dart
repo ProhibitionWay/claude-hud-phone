@@ -428,6 +428,129 @@ class Settings extends StatelessWidget {
   );
 }
 
+/// The settings of the project on screen. The PC says which there are, what they are called and what can be chosen.
+class ProjectSettings extends StatefulWidget {
+  const ProjectSettings(this.pc, {super.key});
+  final Pc pc;
+
+  @override
+  State<ProjectSettings> createState() => _ProjectSettingsState();
+}
+
+class _ProjectSettingsState extends State<ProjectSettings> {
+  Json? _all;
+  String? _why;
+  Timer? _again;
+  int _looks = 0, _n = 0;
+  final _texts = <String, TextEditingController>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _again?.cancel();
+    for (final t in _texts.values) {
+      t.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final n = ++_n;
+    try {
+      final all = await widget.pc.ask('settings', {'look': _looks == 0}) as Json;
+      if (!mounted || n != _n) return;
+      setState(() => _all = all);
+      // The PC first asks Claude which skills there are.
+      if (all['reading'] == true && ++_looks < 20) _again = Timer(const Duration(seconds: 1), _load);
+    } on Refused catch (e) {
+      if (mounted && n == _n) setState(() => _why = e.why);
+    }
+  }
+
+  Future<void> _set(String id, String value) => attempt(context, () async {
+    final n = ++_n;
+    _again?.cancel();
+    final all = await widget.pc.ask('set', {'id': id, 'value': value}) as Json;
+    if (!mounted || n != _n) return;
+    setState(() => _all = all);
+    if (all['reading'] == true) _load();
+  });
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(listenable: widget.pc.tab, builder: (context, _) => _page(context));
+
+  Widget _page(BuildContext context) {
+    final s = context.skin, all = _all;
+    final rows = <Widget Function()>[
+      if (all != null)
+        for (final g in (all['groups'] as List).cast<Json>()) ...[
+          () => Padding(
+            padding: const EdgeInsets.only(top: 18, bottom: 8),
+            child: Text('${g['title']}', style: s.small.copyWith(color: s.accent)),
+          ),
+          if (g['about'] != null) () => Padding(padding: const EdgeInsets.only(bottom: 10), child: Text('${g['about']}', style: s.small)),
+          if (g['title'] == 'SKILLS' && all['reading'] == true)
+            () => Align(alignment: Alignment.centerLeft, child: _looks < 20 ? const Busy(size: 18) : Text('Claude did not say which there are.', style: s.small)),
+          for (final r in (g['rows'] as List).cast<Json>()) () => _row(s, r),
+        ],
+    ];
+    return Over(
+      title: 'Settings of ${widget.pc.tab['name'] ?? 'this project'}',
+      child: _why != null
+          ? Padding(padding: const EdgeInsets.all(14), child: Text(_why!, style: s.body))
+          : all == null
+          ? const Center(child: Busy(size: 24))
+          : ListView.builder(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              itemCount: rows.length,
+              itemBuilder: (context, n) => rows[n](),
+            ),
+    );
+  }
+
+  Widget _row(Skin s, Json r) {
+    final id = r['id'] as String, about = '${r['about'] ?? ''}';
+    return Padding(
+      key: ValueKey(id),
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${r['name']}', style: s.body),
+        if (about.isNotEmpty) Text(about, style: s.small, maxLines: 5, overflow: TextOverflow.ellipsis),
+        const SizedBox(height: 6),
+        if (r.containsKey('text')) _text(s, id, r) else Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final c in (r['choices'] as List).cast<Json>())
+            Press('${c['name']}', () => _set(id, c['value'] as String), on: c['value'] == r['value'], small: true),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _text(Skin s, String id, Json r) {
+    final typed = _texts.putIfAbsent(id, () => TextEditingController(text: '${r['text']}'));
+    return Row(children: [
+      Expanded(
+        child: TextField(
+          controller: typed,
+          style: s.body,
+          maxLength: 60,
+          decoration: InputDecoration(hintText: '${r['hint'] ?? ''}', isDense: true, counterText: ''),
+          onSubmitted: (text) => _set(id, text),
+        ),
+      ),
+      const SizedBox(width: 6),
+      ListenableBuilder(
+        listenable: typed,
+        builder: (context, _) => Press('Save', typed.text.trim() == r['text'] ? null : () => _set(id, typed.text), small: true),
+      ),
+    ]);
+  }
+}
+
 /// Whether the owner has shown that it is them. A phone without any lock has nothing to ask for.
 Future<bool> unlock() async {
   final auth = LocalAuthentication();
