@@ -209,6 +209,7 @@ const NIGHT: Palette = Palette {
 thread_local! {
     /// All windows are drawn by one thread. Tests run side by side, each with its own.
     static LOOK: Cell<Look> = const { Cell::new(Look::Jarvis) };
+    static FLAT: Cell<bool> = const { Cell::new(false) };
 }
 
 fn now() -> &'static Palette {
@@ -388,6 +389,15 @@ fn cut(shape: &mut egui::Shape, pixels: f32) {
 /// Only which colours are used from now on.
 pub fn set(look: Look) {
     LOOK.set(look);
+}
+
+/// Whether Jarvis is drawn as shapes instead of as his 3D model.
+pub fn flat() -> bool {
+    FLAT.get()
+}
+
+pub fn set_flat(flat: bool) {
+    FLAT.set(flat);
 }
 
 /// The colours by name, for the phone app.

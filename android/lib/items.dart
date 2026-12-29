@@ -575,18 +575,18 @@ class Sent extends StatelessWidget {
   }
 }
 
-Future<Uint8List> _bytes(Pc pc, String what, int item, int n) async {
-  final v = await pc.ask('more', {'what': what, 'item': item, 'n': n}) as Json;
+Future<Uint8List> _bytes(Pc pc, String what, int item, int n, {bool small = false}) async {
+  final v = await pc.ask('more', {'what': what, 'item': item, 'nth': n, if (small) 'small': true}) as Json;
   return base64Decode(v['data'] as String);
 }
 
 Future<void> _keep(BuildContext context, Pc pc, int item, int n) => attempt(context, () async {
-  final v = await pc.ask('more', {'what': 'file', 'item': item, 'n': n}) as Json;
+  final v = await pc.ask('more', {'what': 'file', 'item': item, 'nth': n}) as Json;
   final name = '${v['name']}';
   await FilePicker.saveFile(fileName: name, bytes: base64Decode(v['data'] as String));
 });
 
-/// One picture. A tap shows it large.
+/// One picture, small. Only a tap loads all of it.
 class Shown extends StatefulWidget {
   const Shown({super.key, required this.pc, required this.item, required this.n, required this.what, this.name});
   final Pc pc;
@@ -624,9 +624,9 @@ class _ShownState extends State<Shown> {
     _why = null;
     if (_data != null) return;
     try {
-      final data = await _bytes(widget.pc, widget.what, widget.item, widget.n);
+      final data = await _bytes(widget.pc, widget.what, widget.item, widget.n, small: true);
       Shown._kept[id] = data;
-      if (Shown._kept.length > 24) Shown._kept.remove(Shown._kept.keys.first);
+      if (Shown._kept.length > 100) Shown._kept.remove(Shown._kept.keys.first);
       if (mounted && id == _id) setState(() => _data = data);
     } on Refused catch (e) {
       if (mounted && id == _id) setState(() => _why = e.why);
@@ -636,26 +636,88 @@ class _ShownState extends State<Shown> {
   @override
   Widget build(BuildContext context) {
     final s = context.skin, data = _data;
-    if (_why != null) return Text(_why!, style: s.small);
+    if (_why != null) {
+      return GestureDetector(onTap: () => setState(() { _load(); }), child: Text('${_why!}. Tap to try again', style: s.small));
+    }
     if (data == null) return const Padding(padding: EdgeInsets.all(16), child: Busy());
     return GestureDetector(
-      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (context) => Over(
-          title: widget.name ?? 'Picture',
-          actions: [
-            Press('Save', () => FilePicker.saveFile(fileName: widget.name ?? 'picture.png', bytes: data), small: true),
-          ],
-          child: InteractiveViewer(maxScale: 8, child: Center(child: Image.memory(data))),
-        ),
-      )),
+      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _Large(widget, data))),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 220),
+        constraints: const BoxConstraints(maxHeight: 140),
         child: Image.memory(
           data,
-          cacheHeight: 660,
           errorBuilder: (_, _, _) => Text("This picture can't be shown here", style: s.small),
         ),
       ),
+    );
+  }
+}
+
+/// All of a picture. Until it is there, the small one.
+class _Large extends StatefulWidget {
+  const _Large(this.of, this.small);
+  final Shown of;
+  final Uint8List small;
+
+  @override
+  State<_Large> createState() => _LargeState();
+}
+
+class _LargeState extends State<_Large> {
+  Uint8List? _data;
+  String? _why;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    _why = null;
+    final of = widget.of;
+    try {
+      final data = await _bytes(of.pc, of.what, of.item, of.n);
+      if (mounted) setState(() => _data = data);
+    } on Refused catch (e) {
+      if (mounted) setState(() => _why = e.why);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.skin, data = _data, name = widget.of.name;
+    return Over(
+      title: name ?? 'Picture',
+      actions: [
+        if (data != null)
+          Press('Save', () => FilePicker.saveFile(fileName: name ?? 'picture.png', bytes: data), small: true)
+        else if (_why == null)
+          const Busy(),
+      ],
+      child: Column(children: [
+        if (_why != null)
+          Padding(
+            padding: const EdgeInsets.all(10),
+            child: Row(children: [
+              Expanded(child: Text(_why!, style: s.small)),
+              Press('Try again', () => setState(() { _load(); }), small: true),
+            ]),
+          ),
+        Expanded(
+          child: InteractiveViewer(
+            maxScale: 8,
+            child: SizedBox.expand(
+              child: Image.memory(
+                data ?? widget.small,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => Center(child: Text("This picture can't be shown here", style: s.small)),
+              ),
+            ),
+          ),
+        ),
+      ]),
     );
   }
 }

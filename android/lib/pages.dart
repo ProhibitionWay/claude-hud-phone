@@ -356,7 +356,7 @@ class Settings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([pc.look, pc.lock, pc.stay, pc.reach, pc.hub, pc.pcs]),
+    listenable: Listenable.merge([pc.look, pc.lock, pc.stay, pc.reach, pc.hub, pc.pcs, flatJarvis]),
     builder: (context, _) {
       final s = context.skin;
       final there = pc.reach.value == Reach.there;
@@ -376,6 +376,14 @@ class Settings extends StatelessWidget {
                     Expanded(child: Press(l?.title ?? 'As on the PC', () => pc.wear(l), on: pc.ownLook == l, small: true)),
                 ]),
               ),
+            ),
+          if (pc.look.value == Look.jarvis)
+            SizedBox(
+              height: 44,
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 6, children: [
+                for (final flat in const [false, true])
+                  Expanded(child: Press(flat ? 'Jarvis in 2D' : 'Jarvis in 3D', () => pc.flatWith(flat), on: flatJarvis.value == flat, small: true)),
+              ]),
             ),
           title(pc.pcs.value.length > 1 ? 'PCS' : 'PC'),
           pc.pcs.value.length > 1 ? Pcs(pc) : Text(pc.name, style: s.body),

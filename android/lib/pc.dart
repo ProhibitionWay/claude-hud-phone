@@ -163,6 +163,7 @@ class Pc {
   Future<void> load() async {
     ownLook = Look.read(await store.read('look'));
     look.value = ownLook ?? Look.read(await store.read('pc_look')) ?? Look.jarvis;
+    flatJarvis.value = await store.read('jarvis') == 'flat';
     lock.value = await store.read('lock') != 'off';
     stay.value = switch (await store.read('stay')) { 'on' => true, 'off' => false, _ => null };
     _last = await store.read('tab');
@@ -188,6 +189,11 @@ class Pc {
     ownLook = own;
     store.write('look', own?.name);
     look.value = own ?? Look.read(hub['look']) ?? look.value;
+  }
+
+  void flatWith(bool on) {
+    flatJarvis.value = on;
+    store.write('jarvis', on ? 'flat' : null);
   }
 
   void lockWith(bool on) {
@@ -422,11 +428,12 @@ class Pc {
     }
   }
 
+  /// `n` and `do` are its own: nothing in `more` may take their place, else the answer finds nobody.
   Future<dynamic> _say(String what, Json more) {
     final n = ++_n;
     final done = Completer<dynamic>.sync();
     _asked[n] = done;
-    if (reach.value != Reach.there || !(_call?.say({'n': n, 'do': what, ...more}) ?? false)) {
+    if (reach.value != Reach.there || !(_call?.say({...more, 'n': n, 'do': what}) ?? false)) {
       _asked.remove(n);
       return Future.error(const Refused("The PC can't be reached"));
     }

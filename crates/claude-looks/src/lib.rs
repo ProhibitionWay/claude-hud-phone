@@ -2,9 +2,11 @@
 
 pub mod clawd;
 pub mod face;
+pub mod hologram;
 pub mod icon;
 pub mod jarvis;
 pub mod season;
+pub mod solid;
 pub mod theme;
 pub mod vector;
 
@@ -19,7 +21,8 @@ pub fn figure(look: Look, mood: jarvis::Mood, t: f32, size: f32, pixels_per_poin
     theme::set(look);
     let place = Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(size));
     match look {
-        Look::Jarvis => (jarvis::draw(mood, t, place, pixels_per_point).mesh, Vec::new()),
+        Look::Jarvis if theme::flat() => (jarvis::draw(mood, t, place, pixels_per_point).mesh, Vec::new()),
+        Look::Jarvis => (hologram::draw(mood, t, place, pixels_per_point).mesh, Vec::new()),
         Look::Night => (face::draw(mood, t, place, pixels_per_point).mesh, Vec::new()),
         Look::Terminal => clawd::picture(mood, t, place, pixels_per_point),
     }

@@ -412,7 +412,10 @@ pub fn show(ui: &mut Ui, mood: Mood, more: &str, light: f32) -> egui::Rect {
     let t = ui.input(|i| i.time % 7200.0) as f32;
     // At rest behind other windows it need not move at all.
     let focused = ui.input(|i| i.focused);
-    if let Some(pause) = pause(mood, t).filter(|_| mood != Mood::Idle || focused) {
+    // In 3D his rings always turn, at rest only slowly.
+    let turns = mood == Mood::Idle && !theme::night() && !theme::flat();
+    let pause = if turns { Some(Duration::from_millis(50)) } else { pause(mood, t) };
+    if let Some(pause) = pause.filter(|_| mood != Mood::Idle || focused) {
         // Half as often there, for whatever is in front.
         ui.ctx().request_repaint_after(if focused { pause } else { pause * 2 });
     }
@@ -420,7 +423,13 @@ pub fn show(ui: &mut Ui, mood: Mood, more: &str, light: f32) -> egui::Rect {
     ui.expand_to_include_rect(all);
     let orb = egui::Rect::from_min_size(pos2(all.left(), all.center().y - SIZE / 2.0), egui::Vec2::splat(SIZE));
     if light > 0.0 {
-        let draw = if theme::night() { crate::face::draw } else { draw };
+        let draw = if theme::night() {
+            crate::face::draw
+        } else if theme::flat() {
+            draw
+        } else {
+            crate::hologram::draw
+        };
         let mut mesh = draw(mood, t, orb, ui.ctx().pixels_per_point()).mesh;
         for v in &mut mesh.vertices {
             v.color = v.color.gamma_multiply(light);

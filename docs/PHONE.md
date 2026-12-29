@@ -37,7 +37,10 @@ PC to phone, only what has changed: `hello{address}`, `hub{set:{tabs[{key,name,s
 
 Phone to PC, `{"n","do","key",…}`, each gets an `answer`: see, projects, open, chat, close{sure}, say{text,pictures}, stop, go_on, answer{id,value,reason,answers}, new_chat,
 resume, unpark, model, effort, mode, auto, detail{value}, settings{look}, set{id,value}, agents{on}, send_now, take_back, stop_task, ask_me, ask_idle, timed{text,when|idle}, timed_now, timed_drop,
-todo{group,title,line,tidy}, todo_make{over}, cleanup, rewind{item}, rewind_choose, earlier, more{what,item,n}, files, diff, search{text,all}, upload{name,data}.
+todo{group,title,line,tidy}, todo_make{over}, cleanup, rewind{item}, rewind_choose, earlier, more{what,item,nth,small}, files, diff, search{text,all}, upload{name,data}.
+
+`more` with `small`: a picture as a thumbnail (400 pixels, some kilobytes; `claude_media::thumbnail`). The app shows only these in the conversation and gets the whole picture after a tap.
+No field of a request may be called `n` or `do`: up to app v0.5.0 the place of a picture was sent as `n`, over the number of the request, so its answer found nobody.
 
 Times (`since`) are Unix seconds of the PC.
 

@@ -148,6 +148,31 @@ impl Drawing {
         self.sheet(4, points.into_iter());
     }
 
+    /// A line through these points, that changes its colour on the way.
+    pub fn path(&mut self, points: &[(Pos2, Color32)], wide: f32) {
+        let edges = self.edges(wide);
+        let last = points.len().saturating_sub(1);
+        let all: Vec<_> = (points.iter().enumerate())
+            .flat_map(|(n, (p, color))| {
+                let way = (points[(n + 1).min(last)].0 - points[n.saturating_sub(1)].0).normalized().rot90();
+                edges.map(|(off, s)| (*p + way * off, color.gamma_multiply(s)))
+            })
+            .collect();
+        self.sheet(4, all.into_iter());
+    }
+
+    /// What lies within these corners, and gets the colour of its middle there.
+    pub fn plate(&mut self, middle: (Pos2, Color32), corners: &[(Pos2, Color32)]) {
+        let first = self.mesh.vertices.len() as u32;
+        for (at, color) in std::iter::once(&middle).chain(corners) {
+            self.mesh.colored_vertex(*at, *color);
+        }
+        let many = corners.len() as u32;
+        for n in 0..many {
+            self.mesh.add_triangle(first, first + 1 + n, first + 1 + (n + 1) % many);
+        }
+    }
+
     /// A line through these points.
     pub fn curve(&mut self, points: &[Pos2], wide: f32, color: Color32) {
         let edges = self.edges(wide);

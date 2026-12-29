@@ -118,6 +118,9 @@ extension Dressed on BuildContext {
   Skin get skin => dependOnInheritedWidgetOfExactType<Dress>()!.skin;
 }
 
+/// Jarvis as flat shapes instead of in 3D.
+final flatJarvis = ValueNotifier(false);
+
 /// Jarvis, Clawd or Cyber, who show what Claude does.
 class Figure extends StatefulWidget {
   const Figure({super.key, required this.mood, required this.size});
@@ -153,7 +156,7 @@ class _FigureState extends State<Figure> with SingleTickerProviderStateMixin {
 
   void _tick(Duration now) {
     // As on the PC: 30 pictures in a second, fewer at rest and of Clawd.
-    final rate = widget.mood == 'Idle' || context.skin.terminal ? 15 : 30;
+    final rate = (widget.mood == 'Idle' && flatJarvis.value) || context.skin.terminal ? 15 : 30;
     final t = (now.inMilliseconds * rate ~/ 1000) / rate % 7200;
     if (t != _time.value) _time.value = t;
   }
@@ -177,7 +180,7 @@ class _FigureState extends State<Figure> with SingleTickerProviderStateMixin {
 }
 
 class _Painter extends CustomPainter {
-  _Painter(this.skin, this.mood, this.time, this.pixels) : super(repaint: time);
+  _Painter(this.skin, this.mood, this.time, this.pixels) : super(repaint: Listenable.merge([time, flatJarvis]));
   final Skin skin;
   final String mood;
   final ValueNotifier<double> time;
@@ -185,7 +188,7 @@ class _Painter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final all = Native.it.figure(skin.look.name, mood, time.value, size.width, pixels);
+    final all = Native.it.figure(skin.look == Look.jarvis && flatJarvis.value ? 'flat' : skin.look.name, mood, time.value, size.width, pixels);
     final bytes = all.buffer, reals = Float32List.view(bytes);
     var at = 1;
     // First what covers, then what only adds light.
