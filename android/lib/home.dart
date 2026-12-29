@@ -221,7 +221,8 @@ class Tabs extends StatelessWidget {
             borderRadius: s.night ? null : const BorderRadius.vertical(top: Radius.circular(6)),
             border: on && !s.terminal && !s.night ? Border(top: BorderSide(color: s.accent, width: 2)) : null,
           ),
-          foregroundDecoration: on && s.night ? BoxDecoration(border: Border(top: BorderSide(color: s.accent, width: 2))) : null,
+          // Always there, so that the sign turns on when the look changes.
+          foregroundDecoration: BoxDecoration(border: on && s.night ? Border(top: BorderSide(color: s.accent, width: 2)) : null),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Sign(sign, color),
             const SizedBox(width: 8),
@@ -334,6 +335,9 @@ class ConversationState extends State<Conversation> {
   int _split = 0;
   int _turn = -1;
   bool _follows = true;
+
+  /// A finger moves the page: a jump would take it out of its hand.
+  bool _held = false;
   final _away = ValueNotifier(false);
   bool _asks = false;
 
@@ -369,7 +373,7 @@ class ConversationState extends State<Conversation> {
   }
 
   void _down() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (!mounted || !_follows || !_scroll.hasClients) return;
+    if (!mounted || !_follows || _held || !_scroll.hasClients) return;
     final end = _scroll.position.maxScrollExtent;
     if (_scroll.offset < end) {
       _scroll.jumpTo(end);
@@ -381,7 +385,14 @@ class ConversationState extends State<Conversation> {
   void _scrolled() {
     final p = _scroll.position;
     // Only a finger leaves the end. New lines and the keyboard move the page too.
-    if (p.userScrollDirection != ScrollDirection.idle) _follows = p.pixels >= p.maxScrollExtent - 40;
+    // Up leaves it with the first pixel: a jump back to the end would end what the finger does.
+    switch (p.userScrollDirection) {
+      case ScrollDirection.forward:
+        _follows = false;
+      case ScrollDirection.reverse:
+        _follows = p.pixels >= p.maxScrollExtent - 40;
+      case ScrollDirection.idle:
+    }
     _away.value = p.pixels < p.maxScrollExtent - 400;
     if (p.pixels <= p.minScrollExtent + 300) _earlier();
   }
@@ -426,9 +437,18 @@ class ConversationState extends State<Conversation> {
       SelectionArea(
         child: Scrollbar(
           controller: _scroll,
-          child: NotificationListener<ScrollMetricsNotification>(
-            onNotification: (_) {
-              if (_follows) _down();
+          child: NotificationListener<Notification>(
+            onNotification: (n) {
+              switch (n) {
+                case ScrollStartNotification(depth: 0, :final dragDetails):
+                  _held = dragDetails != null;
+                case ScrollEndNotification(depth: 0):
+                  _held = false;
+                  if (_follows) _down();
+                case ScrollMetricsNotification(depth: 0):
+                  if (_follows) _down();
+                  _away.value = n.metrics.pixels < n.metrics.maxScrollExtent - 400;
+              }
               return false;
             },
             child: CustomScrollView(

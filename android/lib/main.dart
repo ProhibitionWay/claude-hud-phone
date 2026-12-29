@@ -108,6 +108,8 @@ class _AppState extends State<App> with WidgetsBindingObserver {
             title: 'Claude HUD',
             debugShowCheckedModeBanner: false,
             theme: skin.theme,
+            // At once, as on the PC: our own colours do not fade either, and two looks mixed are none.
+            themeAnimationStyle: AnimationStyle.noAnimation,
             // Over all pages, also those that are open above the first one.
             builder: (context, page) => Stack(children: [
               // What is behind the lock stays as it was, but can't be seen, touched or read out.

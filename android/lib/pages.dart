@@ -350,10 +350,18 @@ class Settings extends StatelessWidget {
         title: 'Settings',
         child: ListView(padding: const EdgeInsets.fromLTRB(14, 0, 14, 14), children: [
           title('THEME'),
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            Press('As on the PC', () => pc.wear(null), on: pc.ownLook == null, small: true),
-            for (final l in Look.values) Press(l.title, () => pc.wear(l), on: pc.ownLook == l, small: true),
-          ]),
+          // Each has its place, however wide the letters of a look are: nothing moves under the finger.
+          for (final two in const [[null, Look.jarvis], [Look.terminal, Look.night]])
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: SizedBox(
+                height: 44,
+                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 6, children: [
+                  for (final l in two)
+                    Expanded(child: Press(l?.title ?? 'As on the PC', () => pc.wear(l), on: pc.ownLook == l, small: true)),
+                ]),
+              ),
+            ),
           title('PC'),
           Text(pc.name, style: s.body),
           Text(there ? 'Connected' : "Can't be reached", style: s.small.copyWith(color: there ? s.good : s.warn)),

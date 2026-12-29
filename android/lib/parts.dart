@@ -24,6 +24,9 @@ class Press extends StatelessWidget {
     final color = go == null ? s.dim.withValues(alpha: 0.6) : (on ? s['chosen'] : this.color ?? s.text);
     final style = (small ? s.small : s.body).copyWith(color: color);
     final child = Material(
+      // Another look begins anew: what is left of a touch has the old colours.
+      key: ValueKey(s.look),
+      animationDuration: Duration.zero,
       color: on ? s['marked'] : s['button'],
       shape: s.box(on ? s.accent : s['edge']),
       clipBehavior: Clip.antiAlias,
