@@ -1,11 +1,15 @@
 //! Jarvis: a small orb of light in the side panel that shows what Claude does, with a movement of its own for each.
 
 use crate::{
+    hologram::Life,
     theme,
     vector::{Drawing, on_circle},
 };
 use egui::{self, Color32, Pos2, RichText, Ui, pos2, vec2};
-use std::time::Duration;
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 /// The height it needs in the side panel.
 pub const HEIGHT: f32 = 122.0;
@@ -423,14 +427,23 @@ pub fn show(ui: &mut Ui, mood: Mood, more: &str, light: f32) -> egui::Rect {
     ui.expand_to_include_rect(all);
     let orb = egui::Rect::from_min_size(pos2(all.left(), all.center().y - SIZE / 2.0), egui::Vec2::splat(SIZE));
     if light > 0.0 {
-        let draw = if theme::night() {
-            crate::face::draw
+        let pixels = ui.ctx().pixels_per_point();
+        let mut mesh = if theme::night() {
+            crate::face::draw(mood, t, orb, pixels).mesh
         } else if theme::flat() {
-            draw
+            draw(mood, t, orb, pixels).mesh
         } else {
-            crate::hologram::draw
+            // One for each window.
+            let id = egui::Id::unique(("jarvis", ui.ctx().viewport_id()));
+            let life = ui.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<Life>>>(id).clone());
+            let mut life = life.lock().unwrap_or_else(|e| e.into_inner());
+            let mesh = life.draw(mood, t, orb, pixels).mesh;
+            // Also on the way to a state in which nothing moves.
+            if life.moves() {
+                ui.ctx().request_repaint_after(Duration::from_secs_f32(if focused { 0.5 } else { 1.0 } / RATE));
+            }
+            mesh
         };
-        let mut mesh = draw(mood, t, orb, ui.ctx().pixels_per_point()).mesh;
         for v in &mut mesh.vertices {
             v.color = v.color.gamma_multiply(light);
         }

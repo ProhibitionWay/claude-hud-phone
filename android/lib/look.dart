@@ -1,6 +1,7 @@
 /// The three looks of Claude HUD. Colours and figures come from `crates/claude-looks`, as on the PC.
 library;
 
+import 'dart:ffi' show Pointer, Void;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -134,6 +135,12 @@ class Figure extends StatefulWidget {
 class _FigureState extends State<Figure> with SingleTickerProviderStateMixin {
   late final Ticker _ticker = createTicker(_tick);
   final _time = ValueNotifier(0.0);
+  final _life = Native.it.life();
+
+  /// Since when it is as now, on the clock of the ticker. He goes smoothly from one state to the next (`TURNS` in
+  /// `hologram.rs`).
+  var _since = Duration.zero, _now = Duration.zero;
+  static const _way = Duration(milliseconds: 1500);
 
   @override
   void initState() {
@@ -144,19 +151,23 @@ class _FigureState extends State<Figure> with SingleTickerProviderStateMixin {
   @override
   void didUpdateWidget(Figure old) {
     super.didUpdateWidget(old);
+    if (old.mood != widget.mood) _since = _now;
     _run();
   }
 
-  /// Off, nothing moves.
   void _run() {
-    final runs = widget.mood != 'Offline';
-    if (runs && !_ticker.isActive) _ticker.start();
-    if (!runs && _ticker.isActive) _ticker.stop();
+    if (widget.mood == 'Offline' || _ticker.isActive) return;
+    _since = _now = Duration.zero;
+    _ticker.start();
   }
 
   void _tick(Duration now) {
+    _now = now;
+    final changes = now - _since < _way;
+    // Off, nothing moves, once he has come to rest.
+    if (widget.mood == 'Offline' && !changes) return _ticker.stop();
     // As on the PC: 30 pictures in a second, fewer at rest and of Clawd.
-    final rate = (widget.mood == 'Idle' && flatJarvis.value) || context.skin.terminal ? 15 : 30;
+    final rate = changes && context.skin.look == Look.jarvis && !flatJarvis.value ? 60 : (widget.mood == 'Idle' && flatJarvis.value) || context.skin.terminal ? 15 : 30;
     final t = (now.inMilliseconds * rate ~/ 1000) / rate % 7200;
     if (t != _time.value) _time.value = t;
   }
@@ -165,6 +176,7 @@ class _FigureState extends State<Figure> with SingleTickerProviderStateMixin {
   void dispose() {
     _ticker.dispose();
     _time.dispose();
+    Native.it.endLife(_life);
     super.dispose();
   }
 
@@ -173,14 +185,15 @@ class _FigureState extends State<Figure> with SingleTickerProviderStateMixin {
     child: RepaintBoundary(
       child: CustomPaint(
         size: Size.square(widget.size),
-        painter: _Painter(context.skin, widget.mood, _time, MediaQuery.devicePixelRatioOf(context)),
+        painter: _Painter(_life, context.skin, widget.mood, _time, MediaQuery.devicePixelRatioOf(context)),
       ),
     ),
   );
 }
 
 class _Painter extends CustomPainter {
-  _Painter(this.skin, this.mood, this.time, this.pixels) : super(repaint: Listenable.merge([time, flatJarvis]));
+  _Painter(this.life, this.skin, this.mood, this.time, this.pixels) : super(repaint: Listenable.merge([time, flatJarvis]));
+  final Pointer<Void> life;
   final Skin skin;
   final String mood;
   final ValueNotifier<double> time;
@@ -188,7 +201,7 @@ class _Painter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final all = Native.it.figure(skin.look == Look.jarvis && flatJarvis.value ? 'flat' : skin.look.name, mood, time.value, size.width, pixels);
+    final all = Native.it.figure(life, skin.look == Look.jarvis && flatJarvis.value ? 'flat' : skin.look.name, mood, time.value, size.width, pixels);
     final bytes = all.buffer, reals = Float32List.view(bytes);
     var at = 1;
     // First what covers, then what only adds light.

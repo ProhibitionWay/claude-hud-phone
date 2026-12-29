@@ -1,6 +1,6 @@
 //! Who shows what Claude does, and the colours, for `android/lib/look.dart`.
 
-use claude_looks::{Sign, figure, jarvis::Mood, theme};
+use claude_looks::{Sign, figure, hologram::Life, jarvis::Mood, theme};
 use egui::Mesh;
 use serde_json::{Map, Value};
 use std::ffi::{CStr, CString, c_char};
@@ -71,12 +71,28 @@ pub unsafe extern "C" fn phone_colors(look: *const c_char) -> *mut c_char {
     CString::new(Value::Object(all).to_string()).unwrap_or_default().into_raw()
 }
 
+/// What Jarvis in 3D keeps from picture to picture. To be given back to `phone_life_end`.
+#[unsafe(no_mangle)]
+pub extern "C" fn phone_life() -> *mut Life {
+    Box::into_raw(Box::default())
+}
+
+/// # Safety
+/// `life` is from `phone_life`, once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn phone_life_end(life: *mut Life) {
+    if !life.is_null() {
+        drop(unsafe { Box::from_raw(life) });
+    }
+}
+
 /// The picture at `t` seconds, as `written` tells. To be given back to `phone_drop`.
 ///
 /// # Safety
-/// `look` and `mood` end with a zero.
+/// `life` is from `phone_life` or null, and only this thread uses it. `look` and `mood` end with a zero.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn phone_figure(
+    life: *mut Life,
     look: *const c_char,
     mood: *const c_char,
     t: f32,
@@ -87,7 +103,8 @@ pub unsafe extern "C" fn phone_figure(
     let mood = Mood::ALL.into_iter().find(|m| format!("{m:?}") == name).unwrap_or(Mood::Offline);
     // "flat" is Jarvis as he was before he was made of light in space.
     theme::set_flat(unsafe { text(look) } == "flat");
-    let (mesh, signs) = figure(theme::Look::read(unsafe { text(look) }), mood, t, size, pixels.max(0.5));
+    let (mesh, signs) =
+        figure(unsafe { life.as_mut() }, theme::Look::read(unsafe { text(look) }), mood, t, size, pixels.max(0.5));
     Box::into_raw(written(&mesh, &signs).into_boxed_slice()).cast()
 }
 
@@ -107,8 +124,9 @@ mod tests {
 
     #[test]
     fn a_picture_can_be_read_again() {
+        let life = phone_life();
         for look in [c"jarvis", c"flat", c"terminal", c"night"] {
-            let raw = unsafe { phone_figure(look.as_ptr(), c"Asking".as_ptr(), 1.0, 116.0, 3.0) };
+            let raw = unsafe { phone_figure(life, look.as_ptr(), c"Asking".as_ptr(), 1.0, 116.0, 3.0) };
             let all = unsafe { std::slice::from_raw_parts(raw, *raw as usize) };
             let mut at = 1;
             for _ in 0..2 {
@@ -132,5 +150,6 @@ mod tests {
             assert!(read["accent"].as_u64().unwrap() >= 0xFF00_0000);
             unsafe { crate::phone_free(colors) };
         }
+        unsafe { phone_life_end(life) };
     }
 }

@@ -17,12 +17,26 @@ use theme::Look;
 pub type Sign = (egui::Pos2, &'static str, Color32);
 
 /// Who shows what Claude does, in this look, at `t` seconds and in a square of this size. For what draws without egui.
-pub fn figure(look: Look, mood: jarvis::Mood, t: f32, size: f32, pixels_per_point: f32) -> (Mesh, Vec<Sign>) {
+/// `life`: the one of the last picture, for Jarvis in 3D.
+pub fn figure(
+    life: Option<&mut hologram::Life>,
+    look: Look,
+    mood: jarvis::Mood,
+    t: f32,
+    size: f32,
+    pixels_per_point: f32,
+) -> (Mesh, Vec<Sign>) {
     theme::set(look);
     let place = Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(size));
     match look {
         Look::Jarvis if theme::flat() => (jarvis::draw(mood, t, place, pixels_per_point).mesh, Vec::new()),
-        Look::Jarvis => (hologram::draw(mood, t, place, pixels_per_point).mesh, Vec::new()),
+        Look::Jarvis => {
+            let drawing = match life {
+                Some(life) => life.draw(mood, t, place, pixels_per_point),
+                None => hologram::draw(mood, t, place, pixels_per_point),
+            };
+            (drawing.mesh, Vec::new())
+        }
         Look::Night => (face::draw(mood, t, place, pixels_per_point).mesh, Vec::new()),
         Look::Terminal => clawd::picture(mood, t, place, pixels_per_point),
     }
@@ -36,7 +50,7 @@ mod tests {
     fn each_look_draws_every_state_and_moves() {
         for (look, _, _) in Look::ALL {
             for mood in jarvis::Mood::ALL {
-                let points = |t| figure(look, mood, t, 116.0, 3.0);
+                let points = |t| figure(None, look, mood, t, 116.0, 3.0);
                 let (mesh, _) = points(1.0);
                 assert!(!mesh.vertices.is_empty() && mesh.is_valid(), "{look:?} {mood:?}");
                 assert!(mesh.vertices.len() < 65_536, "one part is enough for the phone");

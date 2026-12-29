@@ -20,11 +20,11 @@ class Side extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([pc.tab, pc.pcs]),
+    listenable: Listenable.merge([pc.tab, pc.pcs, pc.reach]),
     builder: (context, _) {
       final s = context.skin, t = pc.tab;
       final name = '${t['name'] ?? (pc.key.value == null ? 'Claude HUD' : '')}';
-      final here = pc.key.value != null;
+      final here = pc.key.value != null, reach = pc.reach.value;
       final queue = t['queue'] as Json? ?? const {};
       final waits = [...(queue['at_work'] as List? ?? const []), ...(queue['waiting'] as List? ?? const [])];
       return SafeArea(
@@ -45,12 +45,16 @@ class Side extends StatelessWidget {
             if (waits.isNotEmpty) Queue(pc),
             Divider(height: 12, color: s.line),
             Row(children: [
-              Figure(mood: pc.reach.value == Reach.there ? '${t['mood'] ?? 'Idle'}' : 'Offline', size: 104),
+              Figure(mood: reach == Reach.there ? '${t['mood'] ?? 'Idle'}' : 'Offline', size: 104),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('${t['mood_name'] ?? 'Ready'}', style: s.body.copyWith(color: s.tone('${t['mood_tone'] ?? 'accent'}'))),
-                  if ('${t['more'] ?? ''}'.isNotEmpty) Text('${t['more']}', style: s.small),
+                  // What the PC said last is old by then.
+                  if (reach != Reach.there)
+                    Text(reach == Reach.calling ? 'Connecting' : 'Not connected', style: s.body.copyWith(color: s.dim))
+                  else
+                    Text('${t['mood_name'] ?? 'Ready'}', style: s.body.copyWith(color: s.tone('${t['mood_tone'] ?? 'accent'}'))),
+                  if (reach == Reach.there && '${t['more'] ?? ''}'.isNotEmpty) Text('${t['more']}', style: s.small),
                 ]),
               ),
             ]),

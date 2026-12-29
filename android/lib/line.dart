@@ -20,8 +20,10 @@ class Native {
       _free = lib.lookupFunction<Void Function(_Text), void Function(_Text)>('phone_free'),
       _end = lib.lookupFunction<Void Function(Pointer), void Function(Pointer)>('phone_end'),
       _colors = lib.lookupFunction<_Text Function(_Text), _Text Function(_Text)>('phone_colors'),
-      _figure = lib.lookupFunction<Pointer<Uint32> Function(_Text, _Text, Float, Float, Float),
-          Pointer<Uint32> Function(_Text, _Text, double, double, double)>('phone_figure'),
+      life = lib.lookupFunction<Pointer<Void> Function(), Pointer<Void> Function()>('phone_life'),
+      endLife = lib.lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>('phone_life_end'),
+      _figure = lib.lookupFunction<Pointer<Uint32> Function(Pointer<Void>, _Text, _Text, Float, Float, Float),
+          Pointer<Uint32> Function(Pointer<Void>, _Text, _Text, double, double, double)>('phone_figure'),
       _drop = lib.lookupFunction<Void Function(Pointer<Uint32>), void Function(Pointer<Uint32>)>('phone_drop');
 
   static final Native it = Native._(DynamicLibrary.open(Platform.isAndroid
@@ -34,7 +36,11 @@ class Native {
   final void Function(_Text) _free;
   final void Function(Pointer) _end;
   final _Text Function(_Text) _colors;
-  final Pointer<Uint32> Function(_Text, _Text, double, double, double) _figure;
+
+  /// What Jarvis in 3D keeps from picture to picture, until `endLife`.
+  final Pointer<Void> Function() life;
+  final void Function(Pointer<Void>) endLife;
+  final Pointer<Uint32> Function(Pointer<Void>, _Text, _Text, double, double, double) _figure;
   final void Function(Pointer<Uint32>) _drop;
 
   String? _read(_Text text) {
@@ -50,8 +56,8 @@ class Native {
   });
 
   /// See `written` in `crates/claude-phone/src/picture.rs`.
-  Uint32List figure(String look, String mood, double t, double size, double pixels) => using((a) {
-    final all = _figure(look.toNativeUtf8(allocator: a), mood.toNativeUtf8(allocator: a), t, size, pixels);
+  Uint32List figure(Pointer<Void> life, String look, String mood, double t, double size, double pixels) => using((a) {
+    final all = _figure(life, look.toNativeUtf8(allocator: a), mood.toNativeUtf8(allocator: a), t, size, pixels);
     final copy = Uint32List.fromList(all.asTypedList(all.value));
     _drop(all);
     return copy;

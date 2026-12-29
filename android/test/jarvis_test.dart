@@ -29,4 +29,33 @@ void main() {
     expect(find.text('Jarvis in 2D'), findsNothing);
     await end(t, pc);
   });
+
+  testWidgets('without the PC the side panel does not say what it said last', (t) async {
+    final pc = await open(t, tab: {'mood': 'Thinking', 'mood_name': 'Thinking', 'more': '12 s'});
+    await t.tap(find.byTooltip('Side panel'));
+    await settle(t);
+    expect((find.text('Thinking').evaluate().length, find.text('12 s').evaluate().length), (1, 1));
+    fake.gone();
+    await t.pump();
+    expect(find.text('Thinking'), findsNothing);
+    expect(find.text('12 s'), findsNothing);
+    expect(find.text('Not connected').evaluate().length + find.text('Connecting').evaluate().length, 1);
+    await end(t, pc);
+  });
+
+  testWidgets('Jarvis comes to rest before he stands still', (t) async {
+    Future<void> show(String mood) => t.pumpWidget(Dress(skin: Skin(Look.jarvis), child: Figure(mood: mood, size: 104)));
+    await show('Thinking');
+    await t.pump(const Duration(seconds: 2));
+    await show('Offline');
+    await t.pump(const Duration(milliseconds: 700));
+    expect(t.binding.transientCallbackCount, 1, reason: 'still on his way');
+    await t.pump(const Duration(seconds: 1));
+    await t.pump();
+    expect(t.binding.transientCallbackCount, 0, reason: 'off, nothing moves');
+    await show('Idle');
+    await t.pump(const Duration(milliseconds: 100));
+    expect(t.binding.transientCallbackCount, 1);
+    await t.pumpWidget(const SizedBox());
+  });
 }
