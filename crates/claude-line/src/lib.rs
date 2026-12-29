@@ -902,7 +902,12 @@ fn serve(shared: &Arc<Shared>, stream: TcpStream, access: &Access, met: Met, hos
         });
         while let Some(text) = back.read(SILENCE) {
             let Ok(what) = serde_json::from_slice::<Value>(&text) else { break };
-            if what["t"] != "ping" && !shared.tell(number, News::Heard(what)) {
+            if what["t"] == "ping" {
+                // On a phone that sleeps our own clock stands still, and only what comes in wakes it.
+                if !hosts && let Some(out) = &shared.now().out {
+                    let _ = out.try_send(json!({"t": "ping"}));
+                }
+            } else if !shared.tell(number, News::Heard(what)) {
                 break;
             }
         }

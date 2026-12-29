@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'background.dart';
 import 'home.dart';
 import 'look.dart';
 import 'pages.dart';
@@ -31,13 +32,18 @@ class App extends StatefulWidget {
 }
 
 class _AppState extends State<App> with WidgetsBindingObserver {
-  /// So long it may be away, for a picture or another app, before it is locked and its line ends.
+  /// So long it may be away, for a picture or another app, before it is locked, and its line rests or ends.
   static const _away = Duration(minutes: 1);
 
   late bool _locked = widget.pc.lock.value && widget.pc.paired.value;
   bool _asks = false;
   DateTime? _left;
   Timer? _ends;
+  final _pages = GlobalKey<NavigatorState>();
+  late final _behind = Background(pc, (tab) {
+    _pages.currentState?.popUntil((page) => page.isFirst);
+    pc.open(tab);
+  });
 
   Pc get pc => widget.pc;
 
@@ -45,6 +51,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _behind;
     if (_locked) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _unlock());
     } else {
@@ -55,6 +62,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   @override
   void dispose() {
     _ends?.cancel();
+    _behind.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -73,12 +81,16 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_asks) return;
     switch (state) {
+      case AppLifecycleState.inactive:
+        _behind.leave();
       case AppLifecycleState.paused:
         _left = DateTime.now();
         _ends?.cancel();
-        _ends = Timer(_away, pc.hangUp);
+        _ends = Timer(_away, () => _behind.stays ? pc.rest() : pc.hangUp());
       case AppLifecycleState.resumed:
         _ends?.cancel();
+        _behind.back();
+        pc.wake();
         final left = _left;
         _left = null;
         if (left == null) return;
@@ -116,6 +128,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
               Offstage(offstage: _locked, child: page!),
               if (_locked) Locked(_unlock),
             ]),
+            navigatorKey: _pages,
             home: pc.paired.value ? Home(pc) : Pairing(pc),
           ),
         ),

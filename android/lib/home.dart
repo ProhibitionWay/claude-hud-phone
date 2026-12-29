@@ -209,7 +209,7 @@ class Tabs extends StatelessWidget {
     return Semantics(
       button: true,
       selected: on,
-      label: '${t['name']}, ${_told[sign] ?? ''}',
+      label: '${t['name']}, ${_told[sign] ?? ''}${questions == 0 ? '' : questions == 1 ? ', 1 question for later' : ', $questions questions for later'}',
       excludeSemantics: true,
       child: GestureDetector(
         onTap: () => pc.see(t['key'] as int),
@@ -232,12 +232,60 @@ class Tabs extends StatelessWidget {
               child: Text('${t['name']}', maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: s.body.copyWith(color: t['admin'] == true ? s['admin'] : (on ? s.text : s.dim))),
             ),
-            if (questions > 0) Padding(padding: const EdgeInsets.only(left: 6), child: Text('?$questions', style: s.small.copyWith(color: s.warn))),
+            if (questions > 0) Padding(padding: const EdgeInsets.only(left: 7), child: Saved(questions, s.warn)),
           ]),
         ),
       ),
     );
   }
+}
+
+/// So many questions are kept for later: a hand with the number in its palm, as on the PC (`draw_questions`).
+class Saved extends StatelessWidget {
+  const Saved(this.count, this.color, {super.key});
+  final int count;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(size: const Size(18, 22), painter: _HandPainter(count, color));
+}
+
+class _HandPainter extends CustomPainter {
+  _HandPainter(this.count, this.color);
+  final int count;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const by = 1.55;
+    // From the thumb to the little finger, and from the tip to the end of the palm.
+    final at = size.center(const Offset(1.4, 0));
+    final paint = Paint()
+      ..color = color
+      ..strokeCap = StrokeCap.round;
+    void bar(Offset from, Offset to, double wide) => canvas.drawLine(at + from * by, at + to * by, paint..strokeWidth = wide * by);
+    for (final (x, top) in const [(-2.9, -4.6), (-0.6, -6.2), (1.7, -5.6), (4.0, -3.6)]) {
+      bar(Offset(x, top), Offset(x, 2), 1.7);
+    }
+    bar(const Offset(-6, 0.6), const Offset(-2.6, 4.2), 1.9);
+    canvas.drawRRect(
+      RRect.fromRectAndCorners(Rect.fromPoints(at + const Offset(-3.7, 0.6) * by, at + const Offset(4.8, 7) * by),
+          bottomLeft: const Radius.circular(3), bottomRight: const Radius.circular(3)),
+      paint,
+    );
+    final text = TextPainter(
+      text: TextSpan(
+        text: count > 9 ? '9+' : '$count',
+        style: TextStyle(color: Colors.black, fontSize: count > 9 ? 8.5 : 11, height: 1, fontWeight: FontWeight.w600),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    text.paint(canvas, at + const Offset(0.55, 2.9) * by - text.size.center(Offset.zero));
+    text.dispose();
+  }
+
+  @override
+  bool shouldRepaint(_HandPainter old) => old.count != count || old.color != color;
 }
 
 /// The picture on a tab: each state has a shape of its own, not only a colour.

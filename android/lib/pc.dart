@@ -117,6 +117,18 @@ class Pc {
   final look = ValueNotifier(Look.jarvis);
   final lock = ValueNotifier(true);
 
+  /// Whether the line stays while another app is on screen. Null: the owner was not asked yet.
+  final stay = ValueNotifier<bool?>(null);
+
+  /// Asks Android for what that needs, and switches it on. False: Android does not allow it.
+  Future<bool> Function()? askToStay;
+
+  /// The app is away for longer: the PC tells only of its tabs, not all that happens in the one on screen.
+  bool _rests = false;
+
+  /// A tab that is to be shown as soon as it can.
+  int? _wish;
+
   /// Messages that were not sent yet, by tab. Null: the page for a new one.
   final drafts = <int?, Draft>{};
 
@@ -152,6 +164,7 @@ class Pc {
     ownLook = Look.read(await store.read('look'));
     look.value = ownLook ?? Look.read(await store.read('pc_look')) ?? Look.jarvis;
     lock.value = await store.read('lock') != 'off';
+    stay.value = switch (await store.read('stay')) { 'on' => true, 'off' => false, _ => null };
     _last = await store.read('tab');
     final kept = await store.read('pcs'), one = await store.read('peer');
     if (kept != null) {
@@ -180,6 +193,11 @@ class Pc {
   void lockWith(bool on) {
     lock.value = on;
     store.write('lock', on ? null : 'off');
+  }
+
+  void stayWith(bool on) {
+    stay.value = on;
+    store.write('stay', on ? 'on' : 'off');
   }
 
   // The line.
@@ -307,7 +325,10 @@ class Pc {
       case 'live' when _seen:
         talk.live(v);
       case 'back':
-        draft.add(v['text'] as String? ?? '');
+        draft.pictures.addAll([for (final p in v['pictures'] as List? ?? const []) base64Decode(p as String)]);
+        draft
+          ..add(v['text'] as String? ?? '')
+          ..changed();
       case 'closed' when v['key'] == key.value:
         _chosen = false;
         key.value = null;
@@ -325,13 +346,41 @@ class Pc {
   /// After connecting: the tab that was open, else the one that needs somebody, else the first.
   void _choose() {
     if (_chosen || hub.all['tabs'] == null) return;
+    if (_rests) return;
     _chosen = true;
     final tabs = hub.list('tabs');
+    final wish = tabs.where((t) => t['key'] == _wish && _wish != null).toList();
+    _wish = null;
     if (tabs.isEmpty) return see(null);
     final here = tabs.where((t) => t['key'] == key.value && key.value != null);
     final last = tabs.where((t) => t['name'] == _last);
     final asks = tabs.where((t) => t['sign'] == 'asks');
-    see([...here, ...last, ...asks, ...tabs].first['key'] as int);
+    see([...wish, ...here, ...last, ...asks, ...tabs].first['key'] as int);
+  }
+
+  void rest() {
+    if (_rests) return;
+    _rests = true;
+    _seen = false;
+    _sees++;
+    if (reach.value == Reach.there) _say('see', {'key': null}).ignore();
+  }
+
+  void wake() {
+    if (!_rests) return;
+    _rests = false;
+    if (reach.value != Reach.there || _chosen && key.value == null && _wish == null) return;
+    _chosen = false;
+    _choose();
+  }
+
+  /// From a notification: the app may still rest, or be without its line.
+  void open(int tab) {
+    _wish = tab;
+    if (!_rests && _chosen && reach.value == Reach.there) {
+      _chosen = false;
+      _choose();
+    }
   }
 
   // What the owner does.

@@ -8,16 +8,12 @@ on the PC. It talks to the **window** of Claude HUD, so that has to be open ther
 - `crates/claude-looks`: colours and figures of the three looks. PC and phone draw with it.
 - `crates/claude-phone`: both as a library for Dart (`phone_start`, `phone_news`, `phone_say`, `phone_free`, `phone_end`, `phone_colors`, `phone_figure`, `phone_drop`).
 - `android/lib`: `line.dart` the library, `pc.dart` what is known of the PC, `home.dart` tabs and conversation, `items.dart` one message or step, `around.dart` status,
-  questions, bars, `field.dart` the message field, `side.dart` the side panel, `pages.dart` new tab, search, changes, settings, pairing, `look.dart` the looks.
+  questions, bars, `field.dart` the message field, `side.dart` the side panel, `background.dart` staying connected and notifications, `pages.dart` new tab, search, changes, settings, pairing, `look.dart` the looks.
 - On the PC (in Claude HUD): `phone.rs`, `app/phone.rs`, `window/phone.rs`.
 
 ## Pairing
 The PC shows a code (QR or text): its addresses, its public key and a secret; valid once, for 5 minutes. Both then show a number of 12 digits, made from both
 keys. Only after a yes on both sides each keeps the other: the PC with DPAPI, the phone with the Android Keystore. "Remove" on the PC cuts a phone off at once.
-
-**From afar** (nobody at the PC): `claude-hud.exe --add-phone [RELAY]` on the PC asks the app that is open for a code that counts 15 minutes
-(and switches the phone connection on, with a relay if one is named). The phone shows the number, its owner tells it, and `--phone-number "…"` finishes
-it. The command never says the number itself; one wrong number voids the code; `phones.log` has it all. Code: `afar.rs`.
 
 The phone tries **the same network, Tailscale, then the relay**, in this order (`Route` in `claude-line`; Tailscale is left out if the phone or the PC is not in it),
 and says that the PC can't be reached only when all have failed, with what each said. A line that breaks is called again at once.
@@ -26,11 +22,18 @@ A phone can know several PCs and goes from one to the other (side panel, setting
 
 ## The network
 The phone calls; the PC listens on port 47830, only on its addresses in the home network and in Tailscale, never on a public one. No router has to be opened.
-If the owner switches it on, the PC also waits at a relay, a server that joins both and can't read them: `docs/RELAY.md`. Whoever has no key gets no answer. Android cuts the line some seconds after the app goes to the background: the app then connects again.
+If the owner switches it on, the PC also waits at a relay, a server that joins both and can't read them: `docs/RELAY.md`. Whoever has no key gets no answer. Without the service below Android cuts the line some seconds after the app goes to the background: the app then connects again.
+
+## In the background
+`background.dart`, `MainActivity.kt`, `StayService.kt`; the setting is `stay` in `pc.dart`. A foreground service of the type `remoteMessaging` keeps the line; it starts when the app
+loses the focus (from the background Android refuses it) and ends when it comes back, is swiped away or its activity ends. After a minute the phone says `see{key:null}`, so only `hub` still
+comes. A tab with the sign `asks` is told at once, saved questions only when Claude has stopped for 5 seconds. If no way works, it calls again every 2 minutes.
+A sleeping phone has a clock that stands still, so it answers each `ping` of the PC with one of its own (`claude-line`, `serve`). There is no wake lock (owner, 2026-12-29: battery);
+if questions come late on a real phone, that is the next thing to try. Tried in the emulator, also with Doze forced; an emulator does not stop its processor, though.
 
 ## The messages (JSON)
 PC to phone, only what has changed: `hello{address}`, `hub{set:{tabs[{key,name,sign,admin,chat,questions}],look,version,pc,address}}`, `tab{key,set}`,
-`items{first,from,list}`, `live{add?,text,thinking}`, `back{text}`, `closed{key}`, `answer{n,v|error}`.
+`items{first,from,list}`, `live{add?,text,thinking}`, `back{text,pictures}`, `closed{key}`, `answer{n,v|error}`.
 
 Phone to PC, `{"n","do","key",…}`, each gets an `answer`: see, projects, open, chat, close{sure}, say{text,pictures}, stop, go_on, answer{id,value,reason,answers}, new_chat,
 resume, unpark, model, effort, mode, auto, detail{value}, agents{on}, send_now, take_back, stop_task, ask_me, ask_idle, timed{text,when|idle}, timed_now, timed_drop,

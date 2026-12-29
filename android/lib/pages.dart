@@ -356,7 +356,7 @@ class Settings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([pc.look, pc.lock, pc.reach, pc.hub, pc.pcs]),
+    listenable: Listenable.merge([pc.look, pc.lock, pc.stay, pc.reach, pc.hub, pc.pcs]),
     builder: (context, _) {
       final s = context.skin;
       final there = pc.reach.value == Reach.there;
@@ -405,6 +405,20 @@ class Settings extends StatelessWidget {
           ]),
           const SizedBox(height: 6),
           Text('When the app opens, and after a minute in the background.', style: s.small),
+          title('IN THE BACKGROUND'),
+          Wrap(spacing: 6, children: [
+            Press('Stay connected and notify me', () async {
+              if (await pc.askToStay?.call() ?? false) return;
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                content: Text('Android does not let this app notify you. Allow it in the settings of the phone: Apps, Claude HUD, Notifications.'),
+              ));
+            }, on: pc.stay.value == true, small: true),
+            Press('Off', () => pc.stayWith(false), on: pc.stay.value != true, small: true),
+          ]),
+          const SizedBox(height: 6),
+          Text('While you use another app, a notification says when Claude has a question. It needs some battery. '
+              'Swiping the app away ends it.', style: s.small),
           title('VERSION'),
           Text('Claude HUD on the PC: ${pc.hub['version'] ?? '–'}', style: s.body),
           Text('This app: ${const String.fromEnvironment('VERSION', defaultValue: 'test')}', style: s.body),

@@ -41,6 +41,16 @@ void main() {
     kept.hangUp();
   });
 
+  test('a message that comes back is in the field, before the rest is gone, with its pictures', () async {
+    final pc = await connected();
+    pc.see(1);
+    await Future<void>.delayed(Duration.zero);
+    pc.draft.set('begun');
+    fake.hear({'t': 'back', 'text': 'again', 'pictures': ['aGk=']});
+    expect((pc.draft.text, pc.draft.pictures.single.length), ('begun again', 2));
+    pc.hangUp();
+  });
+
   test('a phone without a PC', () async {
     final pc = Pc(MemoryStore(), line: (_, hear) => fake = Fake(hear));
     await pc.load();
