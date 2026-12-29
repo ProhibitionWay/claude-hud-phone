@@ -1,0 +1,123 @@
+/// Claude HUD on the phone: the conversations of the PC. See `docs/PHONE.md`.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'home.dart';
+import 'look.dart';
+import 'pages.dart';
+import 'pc.dart';
+import 'store.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final pc = Pc(SecureStore());
+  await pc.load();
+  runApp(App(pc));
+}
+
+class App extends StatefulWidget {
+  const App(this.pc, {super.key, this.ask = unlock});
+  final Pc pc;
+
+  /// Asks for fingerprint or PIN.
+  final Future<bool> Function() ask;
+
+  @override
+  State<App> createState() => _AppState();
+}
+
+class _AppState extends State<App> with WidgetsBindingObserver {
+  /// So long it may be away, for a picture or another app, before it is locked and its line ends.
+  static const _away = Duration(minutes: 1);
+
+  late bool _locked = widget.pc.lock.value && widget.pc.paired.value;
+  bool _asks = false;
+  DateTime? _left;
+  Timer? _ends;
+
+  Pc get pc => widget.pc;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (_locked) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _unlock());
+    } else {
+      pc.call();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ends?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Future<void> _unlock() async {
+    if (_asks) return;
+    _asks = true;
+    final yes = await widget.ask();
+    _asks = false;
+    if (!yes || !mounted) return;
+    setState(() => _locked = false);
+    if (pc.reach.value != Reach.there) pc.call();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_asks) return;
+    switch (state) {
+      case AppLifecycleState.paused:
+        _left = DateTime.now();
+        _ends?.cancel();
+        _ends = Timer(_away, pc.hangUp);
+      case AppLifecycleState.resumed:
+        _ends?.cancel();
+        final left = _left;
+        _left = null;
+        if (left == null) return;
+        if (DateTime.now().difference(left) >= _away && pc.lock.value && pc.paired.value) {
+          setState(() => _locked = true);
+          _unlock();
+        } else if (pc.reach.value != Reach.there) {
+          pc.call();
+        }
+      default:
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([pc.look, pc.paired]),
+    builder: (context, _) {
+      final skin = Skin(pc.look.value);
+      return Dress(
+        skin: skin,
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.light.copyWith(
+            statusBarColor: skin['strip'],
+            systemNavigationBarColor: skin.back,
+          ),
+          child: MaterialApp(
+            title: 'Claude HUD',
+            debugShowCheckedModeBanner: false,
+            theme: skin.theme,
+            // Over all pages, also those that are open above the first one.
+            builder: (context, page) => Stack(children: [
+              // What is behind the lock stays as it was, but can't be seen, touched or read out.
+              Offstage(offstage: _locked, child: page!),
+              if (_locked) Locked(_unlock),
+            ]),
+            home: pc.paired.value ? Home(pc) : Pairing(pc),
+          ),
+        ),
+      );
+    },
+  );
+}

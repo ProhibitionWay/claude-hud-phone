@@ -1,0 +1,590 @@
+/// The other pages: a new tab, search, changes, settings, adding this phone, and the lock.
+library;
+
+import 'dart:async';
+
+import 'package:local_auth/local_auth.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+
+import 'items.dart';
+import 'line.dart';
+import 'look.dart';
+import 'parts.dart';
+import 'pc.dart';
+
+/// A field with the box of the look around it.
+class Entry extends StatelessWidget {
+  const Entry(this.text, this.hint, {super.key, this.go, this.changed, this.lines = 1, this.plain = false});
+  final TextEditingController text;
+  final String hint;
+  final ValueChanged<String>? go, changed;
+  final int lines;
+
+  /// No sentence: no big letter, no corrections.
+  final bool plain;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.skin;
+    return Container(
+      decoration: s.boxed(s.deep, s.line),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: TextField(
+        controller: text,
+        style: s.body,
+        minLines: lines,
+        maxLines: lines == 1 ? 1 : 8,
+        autocorrect: !plain,
+        enableSuggestions: !plain,
+        textCapitalization: plain ? TextCapitalization.none : TextCapitalization.sentences,
+        textInputAction: go == null || lines > 1 ? null : TextInputAction.search,
+        onSubmitted: go,
+        onChanged: changed,
+        decoration: InputDecoration(hintText: hint),
+      ),
+    );
+  }
+}
+
+/// "New tab": Claude without a project, or one of the projects of the PC.
+class NewTab extends StatefulWidget {
+  const NewTab(this.pc, {super.key});
+  final Pc pc;
+
+  @override
+  State<NewTab> createState() => _NewTabState();
+}
+
+class _NewTabState extends State<NewTab> {
+  late final _words = TextEditingController(text: pc.draft.text);
+  final _search = TextEditingController();
+  List<Json>? _projects;
+  bool _starts = false;
+
+  Pc get pc => widget.pc;
+
+  @override
+  void initState() {
+    super.initState();
+    pc.reach.addListener(_load);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    pc.reach.removeListener(_load);
+    _words.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    if (pc.reach.value != Reach.there) return;
+    try {
+      final all = (await pc.ask('projects') as List).cast<Json>();
+      if (mounted) setState(() => _projects = all);
+    } on Refused {
+      // Shown above: the PC can't be reached.
+    }
+  }
+
+  Future<void> _open(String what, Json more) async {
+    setState(() => _starts = true);
+    final draft = pc.drafts[null];
+    await attempt(context, () async {
+      final key = await pc.ask(what, more) as int;
+      if (what == 'chat') draft?.clear();
+      pc.see(key);
+    });
+    if (mounted) setState(() => _starts = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.skin;
+    final wanted = _search.text.trim().toLowerCase();
+    final all = _projects?.where((p) => '${p['folder']}'.toLowerCase().contains(wanted)).toList();
+    final there = pc.hub.list('tabs').map((t) => t['name']).toSet();
+    return ListView(padding: const EdgeInsets.all(14), children: [
+      Text('Chat with Claude', style: s.head),
+      const SizedBox(height: 8),
+      Entry(_words, 'Ask anything, without a project', lines: 3, changed: (t) => pc.drafts.putIfAbsent(null, Draft.new).text = t),
+      const SizedBox(height: 8),
+      Row(children: [
+        Press('Start chat', _starts ? null : () => _open('chat', {'text': _words.text}), color: s.accent,
+            about: 'Opens the chat tab. Earlier chats are in its list'),
+        if (_starts) const Padding(padding: EdgeInsets.only(left: 12), child: Busy()),
+      ]),
+      const SizedBox(height: 26),
+      Text('Open a project', style: s.head),
+      const SizedBox(height: 8),
+      Entry(_search, 'Search projects', plain: true, changed: (_) => setState(() {})),
+      const SizedBox(height: 6),
+      if (all == null)
+        const Padding(padding: EdgeInsets.all(16), child: Align(alignment: Alignment.centerLeft, child: Busy()))
+      else if (all.isEmpty)
+        Text(wanted.isEmpty ? 'No projects yet' : 'Nothing found', style: s.body.copyWith(color: s.dim)),
+      for (final p in all ?? const <Json>[])
+        InkWell(
+          onTap: _starts ? null : () => _open('open', {'folder': p['folder']}),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${p['name']}', style: s.body),
+              Text('${p['folder']}${there.contains(p['name']) ? '  (open)' : ''}', style: s.small, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ]),
+          ),
+        ),
+    ]);
+  }
+}
+
+/// Words in the conversations, of this project or of all.
+class Search extends StatefulWidget {
+  const Search(this.pc, {super.key});
+  final Pc pc;
+
+  @override
+  State<Search> createState() => _SearchState();
+}
+
+class _SearchState extends State<Search> {
+  final _text = TextEditingController();
+  List<Json>? _found;
+  bool _all = false, _looks = false;
+  int _n = 0;
+
+  Pc get pc => widget.pc;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _look() async {
+    if (_text.text.trim().isEmpty) return;
+    final n = ++_n;
+    setState(() => _looks = true);
+    await attempt(context, () async {
+      final found = (await pc.ask('search', {'text': _text.text, 'all': _all}) as List).cast<Json>();
+      if (mounted && n == _n) setState(() => _found = found);
+    });
+    if (mounted && n == _n) setState(() => _looks = false);
+  }
+
+  /// One of another project opens in its own tab.
+  Future<void> _open(Json hit) async {
+    final done = await attempt(context, () async {
+      if (hit['own'] != true) {
+        final name = hit['project'];
+        final tab = pc.hub.list('tabs').where((t) => t['name'] == name).firstOrNull;
+        var key = tab?['key'] as int?;
+        if (key == null) {
+          final all = (await pc.ask('projects') as List).cast<Json>().where((p) => p['name'] == name).toList();
+          if (all.length != 1) throw Refused('Open "$name" first, then search there');
+          key = await pc.ask('open', {'folder': all.single['folder']}) as int;
+        }
+        pc.see(key);
+      }
+      // A project that was just opened has not read its conversations yet.
+      for (var n = 0; ; n++) {
+        try {
+          await pc.ask('resume', {'id': hit['id']});
+          return;
+        } on Refused {
+          if (n == 8 || hit['own'] == true) rethrow;
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+      }
+    });
+    if (done && mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.skin, found = _found;
+    Widget scope(String name, bool all) => Press(name, () {
+      setState(() => _all = all);
+      _look();
+    }, on: _all == all, small: true);
+    return Over(
+      title: 'Search',
+      child: ListView(padding: const EdgeInsets.all(12), children: [
+        Entry(_text, 'Search', plain: true, go: (_) => _look()),
+        const SizedBox(height: 8),
+        Row(children: [
+          scope('This project', false),
+          const SizedBox(width: 6),
+          scope('All projects', true),
+          if (_looks) const Padding(padding: EdgeInsets.only(left: 12), child: Busy()),
+        ]),
+        const SizedBox(height: 8),
+        if (found != null && found.isEmpty && !_looks) Text('Nothing found', style: s.body.copyWith(color: s.dim)),
+        for (final h in found ?? const <Json>[])
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: InkWell(
+              onTap: () => _open(h),
+              child: Box(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${h['own'] == true ? '' : '${h['project']}: '}${h['title']}', style: s.body, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: '${h['before']}'),
+                      TextSpan(text: '${h['hit']}', style: TextStyle(color: s.accent, fontWeight: FontWeight.w700)),
+                      TextSpan(text: '${h['after']}'),
+                    ]),
+                    style: s.small,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if ((h['count'] as int? ?? 0) > 1) Text('${h['count']} times', style: s.small),
+                ]),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+/// All changed files since the last commit.
+class Changes extends StatefulWidget {
+  const Changes(this.pc, {super.key});
+  final Pc pc;
+
+  @override
+  State<Changes> createState() => _ChangesState();
+}
+
+class _ChangesState extends State<Changes> {
+  List<Json>? _files;
+  String? _why;
+  final _open = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _files = _why = null);
+    try {
+      final files = (await widget.pc.ask('diff') as List).cast<Json>();
+      if (mounted) setState(() => _files = files);
+    } on Refused catch (e) {
+      if (mounted) setState(() => _why = e.why);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.skin, files = _files;
+    return Over(
+      title: 'Changes',
+      actions: [Press('Refresh', _load, small: true)],
+      child: _why != null
+          ? Padding(padding: const EdgeInsets.all(14), child: Text(_why!, style: s.body))
+          : files == null
+          ? const Center(child: Busy(size: 24))
+          : files.isEmpty
+          ? Padding(padding: const EdgeInsets.all(14), child: Text('Nothing has changed since the last commit.', style: s.body))
+          : ListView.builder(
+              padding: const EdgeInsets.all(12),
+              itemCount: files.length,
+              itemBuilder: (context, n) => _file(s, files[n]),
+            ),
+    );
+  }
+
+  Widget _file(Skin s, Json f) {
+    final path = '${f['path']}', open = _open.contains(path);
+    final lines = (f['lines'] as List).cast<List<dynamic>>();
+    final more = f['more'] as int? ?? 0;
+    final note = f['note'] as String? ?? (lines.isEmpty ? 'No lines changed' : null);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Box(
+        pad: const EdgeInsets.fromLTRB(2, 2, 8, 4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Fold(
+            open: open,
+            tap: () => setState(() => open ? _open.remove(path) : _open.add(path)),
+            title: Text.rich(
+              TextSpan(children: [
+                TextSpan(text: '$path  '),
+                TextSpan(text: '+${f['plus']} ', style: TextStyle(color: s.good)),
+                TextSpan(text: '-${f['minus']}', style: TextStyle(color: s.bad)),
+                if (f['kind'] != 'Changed') TextSpan(text: '  ${f['kind']}', style: TextStyle(color: s.dim)),
+              ]),
+              style: s.body.copyWith(fontSize: 14),
+            ),
+          ),
+          if (open) ...[
+            if (note != null) Padding(padding: const EdgeInsets.all(8), child: Text(note, style: s.small)),
+            if (lines.isNotEmpty) Lines([for (final l in lines) ('${l[0]}', '${l[2]}')]),
+            if (more > 0) Padding(padding: const EdgeInsets.all(8), child: Text('$more more lines are on the PC', style: s.small)),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
+/// The few things that are this phone's own.
+class Settings extends StatelessWidget {
+  const Settings(this.pc, {super.key});
+  final Pc pc;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([pc.look, pc.lock, pc.reach, pc.hub]),
+    builder: (context, _) {
+      final s = context.skin;
+      final there = pc.reach.value == Reach.there;
+      Widget title(String t) => Padding(padding: const EdgeInsets.only(top: 18, bottom: 8), child: Text(t, style: s.small.copyWith(color: s.accent)));
+      return Over(
+        title: 'Settings',
+        child: ListView(padding: const EdgeInsets.fromLTRB(14, 0, 14, 14), children: [
+          title('THEME'),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            Press('As on the PC', () => pc.wear(null), on: pc.ownLook == null, small: true),
+            for (final l in Look.values) Press(l.title, () => pc.wear(l), on: pc.ownLook == l, small: true),
+          ]),
+          title('PC'),
+          Text(pc.name, style: s.body),
+          Text(there ? 'Connected' : "Can't be reached", style: s.small.copyWith(color: there ? s.good : s.warn)),
+          const SizedBox(height: 8),
+          Wrap(children: [
+            Press('Remove this PC', () async {
+              final yes = await sure(context, 'Remove this PC?', const [
+                ('This phone forgets the PC. To use it again, add it again with a new code. Remove the phone on the PC too: '
+                    'Settings, Phone.', null),
+              ], 'Remove', color: s.bad);
+              if (!yes || !context.mounted) return;
+              Navigator.of(context).popUntil((r) => r.isFirst);
+              await pc.forget();
+            }, color: s.bad, small: true),
+          ]),
+          title('LOCK'),
+          Wrap(spacing: 6, children: [
+            Press('Ask for fingerprint or PIN', () => pc.lockWith(true), on: pc.lock.value, small: true),
+            Press('Off', () async {
+              // Whoever has the unlocked phone in hand must not switch it off.
+              if (!pc.lock.value || await unlock()) pc.lockWith(false);
+            }, on: !pc.lock.value, small: true),
+          ]),
+          const SizedBox(height: 6),
+          Text('When the app opens, and after a minute in the background.', style: s.small),
+          title('VERSION'),
+          Text('Claude HUD on the PC: ${pc.hub['version'] ?? '–'}', style: s.body),
+          Text('This app: ${const String.fromEnvironment('VERSION', defaultValue: 'test')}', style: s.body),
+        ]),
+      );
+    },
+  );
+}
+
+/// Whether the owner has shown that it is them. A phone without any lock has nothing to ask for.
+Future<bool> unlock() async {
+  final auth = LocalAuthentication();
+  try {
+    if (!await auth.isDeviceSupported()) return true;
+    return await auth.authenticate(localizedReason: 'Open Claude HUD', persistAcrossBackgrounding: true);
+  } on LocalAuthException catch (e) {
+    return e.code == LocalAuthExceptionCode.noCredentialsSet;
+  }
+}
+
+class Locked extends StatelessWidget {
+  const Locked(this.open, {super.key});
+  final VoidCallback open;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Figure(mood: 'Asking', size: 180),
+        const SizedBox(height: 24),
+        Press('Unlock', open, color: context.skin.accent, icon: Icons.fingerprint),
+      ]),
+    ),
+  );
+}
+
+/// Adds this phone: the code from the PC, then the same number on both.
+class Pairing extends StatefulWidget {
+  const Pairing(this.pc, {super.key});
+  final Pc pc;
+
+  @override
+  State<Pairing> createState() => _PairingState();
+}
+
+class _PairingState extends State<Pairing> {
+  final _code = TextEditingController(), _name = TextEditingController(text: 'My phone');
+  Talks? _line;
+  Json? _peer;
+  String? _number, _why;
+  bool _scans = false, _calls = false, _yes = false;
+
+  @override
+  void dispose() {
+    _line?.end();
+    _code.dispose();
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _start(String code) {
+    if (_calls) return;
+    _line?.end();
+    setState(() {
+      _scans = _yes = false;
+      _calls = true;
+      _number = _peer = _why = null;
+    });
+    _line = Line.start({'code': code.trim()}, _news);
+    if (_line == null) {
+      setState(() {
+        _calls = false;
+        _why = 'This is not a code of Claude HUD.';
+      });
+    }
+  }
+
+  void _news(Json v) {
+    if (!mounted) return;
+    switch (v['t']) {
+      case 'number':
+        setState(() {
+          _number = '${v['number']}';
+          _peer = v['peer'] as Json;
+        });
+      case 'heard' when (v['what'] as Json)['t'] == 'paired':
+        final peer = _peer;
+        if (peer == null || !_yes) return;
+        _line?.end();
+        _line = null;
+        widget.pc.meet(peer);
+      case 'failed' || 'gone':
+        _line?.end();
+        _line = null;
+        setState(() {
+          _calls = false;
+          _number = null;
+          _why = v['why'] as String? ?? 'The PC has ended it. Make a new code there.';
+        });
+    }
+  }
+
+  void _stop() {
+    _line?.end();
+    _line = null;
+    setState(() {
+      _calls = _yes = false;
+      _number = null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.skin;
+    final Widget inside;
+    if (_number case final number?) {
+      inside = Column(children: [
+        Text('Does the PC show the same number?', style: s.head, textAlign: TextAlign.center),
+        const SizedBox(height: 20),
+        Text(number, style: s.head.copyWith(fontSize: 40, letterSpacing: 4, color: s.strong)),
+        const SizedBox(height: 20),
+        if (_yes) ...[
+          const Busy(size: 22),
+          const SizedBox(height: 12),
+          Text('Now say yes on the PC too.', style: s.body),
+          const SizedBox(height: 16),
+          Press('Cancel', _stop),
+        ] else ...[
+          Entry(_name, 'Name of this phone'),
+          const SizedBox(height: 16),
+          Row(children: [
+            Expanded(child: Press('Yes, the same', () {
+              final name = _name.text.trim();
+              if (_line?.say({'t': 'yes', 'name': name.isEmpty ? 'Phone' : name}) ?? false) setState(() => _yes = true);
+            }, color: s.good)),
+            const SizedBox(width: 10),
+            Expanded(child: Press('No', _stop, color: s.bad)),
+          ]),
+        ],
+      ]);
+    } else if (_calls) {
+      inside = Column(children: [
+        const Busy(size: 26),
+        const SizedBox(height: 14),
+        Text('Calling the PC…', style: s.body),
+        const SizedBox(height: 14),
+        Press('Cancel', _stop),
+      ]);
+    } else {
+      inside = Column(children: [
+        Text('Add this phone to Claude HUD', style: s.head, textAlign: TextAlign.center),
+        const SizedBox(height: 10),
+        Text('On the PC: Settings, Phone. Switch it on there and press "Add a phone". Both have to be in the same network, or in Tailscale.',
+            style: s.body, textAlign: TextAlign.center),
+        const SizedBox(height: 18),
+        if (_scans)
+          SizedBox(
+            height: 300,
+            child: ClipPath(
+              clipper: ShapeBorderClipper(shape: s.box(null)),
+              child: MobileScanner(
+                onDetect: (all) {
+                  final code = all.barcodes.map((b) => b.rawValue).nonNulls.firstOrNull;
+                  if (code != null) _start(code);
+                },
+                errorBuilder: (context, e) => Center(
+                  child: Text(
+                    e.errorCode == MobileScannerErrorCode.permissionDenied
+                        ? 'The camera is not allowed. Paste the code instead.'
+                        : 'The camera does not work here. Paste the code instead.',
+                    style: s.body,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            ),
+          )
+        else
+          Press('Scan the code', () => setState(() => _scans = true), color: s.accent, icon: Icons.qr_code_scanner),
+        const SizedBox(height: 18),
+        Entry(_code, 'Or paste the code here', plain: true, go: _start, changed: (_) => setState(() {})),
+        const SizedBox(height: 8),
+        Press('Go on', _code.text.trim().isEmpty ? null : () => _start(_code.text)),
+        if (_why != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: Text(_why!, style: s.body.copyWith(color: s.warn), textAlign: TextAlign.center),
+          ),
+      ]);
+    }
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(22),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Column(children: [
+                Figure(mood: _number != null ? 'Asking' : _calls ? 'Waiting' : 'Idle', size: 150),
+                const SizedBox(height: 22),
+                inside,
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

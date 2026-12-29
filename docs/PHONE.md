@@ -1,0 +1,52 @@
+# The phone app
+
+The app in `android/` shows the conversations of Claude HUD on the PC and uses them. It has no Claude, no login and no history of its own: all of that stays
+on the PC. It talks to the **window** of Claude HUD, so that has to be open there (it may be hidden).
+
+## The parts
+- `crates/claude-line`: the encrypted line (Noise `XKpsk0`, X25519, ChaCha20-Poly1305, SHA-256). Secure Chat uses it too.
+- `crates/claude-looks`: colours and figures of the three looks. PC and phone draw with it.
+- `crates/claude-phone`: both as a library for Dart (`phone_start`, `phone_news`, `phone_say`, `phone_free`, `phone_end`, `phone_colors`, `phone_figure`, `phone_drop`).
+- `android/lib`: `line.dart` the library, `pc.dart` what is known of the PC, `home.dart` tabs and conversation, `items.dart` one message or step, `around.dart` status,
+  questions, bars, `field.dart` the message field, `side.dart` the side panel, `pages.dart` new tab, search, changes, settings, pairing, `look.dart` the looks.
+- On the PC (in Claude HUD): `phone.rs`, `app/phone.rs`, `window/phone.rs`.
+
+## Pairing
+The PC shows a code (QR or text): its addresses, its public key and a secret; valid once, for 5 minutes. Both then show a number of 12 digits, made from both
+keys. Only after a yes on both sides each keeps the other: the PC with DPAPI, the phone with the Android Keystore. "Remove" on the PC cuts a phone off at once.
+
+## The network
+The phone calls; the PC listens on port 47830, only on its addresses in the home network and in Tailscale, never on a public one. No router has to be opened, no
+server is between. Whoever has no key gets no answer. Android cuts the line some seconds after the app goes to the background: the app then connects again.
+
+## The messages (JSON)
+PC to phone, only what has changed: `hello{address}`, `hub{set:{tabs[{key,name,sign,admin,chat,questions}],look,version,pc,address}}`, `tab{key,set}`,
+`items{first,from,list}`, `live{add?,text,thinking}`, `back{text}`, `closed{key}`, `answer{n,v|error}`.
+
+Phone to PC, `{"n","do","key",…}`, each gets an `answer`: see, projects, open, chat, close{sure}, say{text,pictures}, stop, go_on, answer{id,value,reason,answers}, new_chat,
+resume, unpark, model, effort, mode, auto, detail{value}, agents{on}, send_now, take_back, stop_task, ask_me, ask_idle, timed{text,when|idle}, timed_now, timed_drop,
+todo{group,title,line,tidy}, todo_make{over}, cleanup, rewind{item}, rewind_choose, earlier, more{what,item,n}, files, diff, search{text,all}, upload{name,data}.
+
+Times (`since`) are Unix seconds of the PC.
+
+## What a phone can never do
+Commands behind `!`, "Always allow", a permission mode that asks less than the present one, open a folder that is not in the list of projects, read a file by its
+path, terminal screens, forms of MCP servers. The PC refuses it, whatever the app says; it writes a list of what each phone has done (`phones.log`).
+
+## Build
+`pwsh -File tools/phone.ps1 -Apk` (`-All` also for the emulator). Needs Rust with the target `aarch64-linux-android`, Flutter, the Android SDK and its NDK 28.2.13676358.
+Tests: `cargo test -p claude-line -p claude-looks -p claude-phone`; then `cargo build -p claude-phone` and `flutter test` in `android/`.
+On Windows the app is built from a drive letter of its own (`subst`), as Dart writes the folder into it.
+
+**The key:** `Keys\claude-hud-phone` in the user's folder of the owner's PC (`key.properties` and the `.p12`). It is in no repository. Without it an installed app can't be
+updated, so it needs a backup.
+
+## Try
+In a debug build of Claude HUD the environment variable `CLAUDE_HUD_PHONE_TRY=<file>` switches the page on, listens only on this PC, under the address by which
+the Android emulator finds it (10.0.2.2), and writes the code into that file. Start it with `--home <empty folder>`. The emulator without a window needs `-gpu host`:
+with `swiftshader_indirect` it ended by itself, twice (2026-12-28).
+
+## Publish
+`pwsh -File tools/phone-publish.ps1` (from the repository of Claude HUD; `-DryRun` only builds and checks) puts the sources and the signed APK on
+https://github.com/ProhibitionWay/claude-hud-phone. Raise `version` in `android/pubspec.yaml` first, both numbers (`0.1.1+2`). It stops if somebody has
+changed something there: take that over into this repository, then `-Taken`.

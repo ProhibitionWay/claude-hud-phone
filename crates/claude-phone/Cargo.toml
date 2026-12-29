@@ -1,0 +1,15 @@
+[package]
+name = "claude-phone"
+description = "The encrypted line for the phone app, as a library that Dart can call."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+claude-line = { path = "../claude-line" }
+claude-looks = { path = "../claude-looks" }
+egui = { version = "0.38.1", default-features = false }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }

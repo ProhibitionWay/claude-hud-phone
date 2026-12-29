@@ -1,0 +1,13 @@
+[package]
+name = "claude-looks"
+description = "The looks of Claude HUD: their colours and who shows what Claude does. The desktop and the phone app draw with it."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+egui = { version = "0.38.1", default-features = false }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+
+[dev-dependencies]
+png = "0.18"

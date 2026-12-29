@@ -1,0 +1,366 @@
+/// The side panel: conversations, TODO list, Live Queue, who shows what Claude does, and the four buttons. And the commands.
+library;
+
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import 'look.dart';
+import 'pages.dart';
+import 'parts.dart';
+import 'pc.dart';
+
+class Side extends StatelessWidget {
+  const Side(this.pc, {super.key, required this.leave, required this.commands});
+  final Pc pc;
+
+  /// Closes the panel, where it lies over the conversation.
+  final VoidCallback leave;
+  final VoidCallback commands;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: pc.tab,
+    builder: (context, _) {
+      final s = context.skin, t = pc.tab;
+      final name = '${t['name'] ?? (pc.key.value == null ? 'Claude HUD' : '')}';
+      final here = pc.key.value != null;
+      final queue = t['queue'] as Json? ?? const {};
+      final waits = [...(queue['at_work'] as List? ?? const []), ...(queue['waiting'] as List? ?? const [])];
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(name, style: s.head, maxLines: 1, overflow: TextOverflow.ellipsis),
+            const FadingLine(),
+            if (here)
+              Row(children: [
+                Expanded(child: Press('New chat', () => _do(context, () => pc.ask('new_chat')), icon: Icons.add, small: true)),
+                const SizedBox(width: 6),
+                Expanded(child: Press('Search', () => _go(context, Search(pc)), icon: Icons.search, small: true)),
+              ]),
+            const SizedBox(height: 4),
+            Expanded(child: here ? _lists(context, s) : const SizedBox()),
+            if (waits.isNotEmpty) Queue(pc),
+            Divider(height: 12, color: s.line),
+            Row(children: [
+              Figure(mood: pc.reach.value == Reach.there ? '${t['mood'] ?? 'Idle'}' : 'Offline', size: 104),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${t['mood_name'] ?? 'Ready'}', style: s.body.copyWith(color: s.tone('${t['mood_tone'] ?? 'accent'}'))),
+                  if ('${t['more'] ?? ''}'.isNotEmpty) Text('${t['more']}', style: s.small),
+                ]),
+              ),
+            ]),
+            Divider(height: 12, color: s.line),
+            Row(children: [
+              Expanded(child: Press('Changes', here ? () => _go(context, Changes(pc)) : null, about: 'All changed files since the last commit')),
+              const SizedBox(width: 6),
+              Expanded(child: Press('Commands', here ? commands : null, about: 'Every command of Claude, by a tap')),
+            ]),
+            const SizedBox(height: 6),
+            Row(children: [
+              Expanded(child: Text('Claude HUD ${pc.hub['version'] ?? ''}', style: s.small)),
+              Press('Settings', () => _go(context, Settings(pc)), small: true),
+            ]),
+          ]),
+        ),
+      );
+    },
+  );
+
+  void _go(BuildContext context, Widget page) {
+    final to = Navigator.of(context);
+    leave();
+    to.push(MaterialPageRoute<void>(builder: (_) => page));
+  }
+
+  Future<void> _do(BuildContext context, Future<dynamic> Function() what) async {
+    if (await attempt(context, what)) leave();
+  }
+
+  Widget _lists(BuildContext context, Skin s) {
+    final t = pc.tab, session = t['session'];
+    final parked = t.list('parked'), saved = t.list('saved');
+    return CustomScrollView(slivers: [
+      if (parked.isNotEmpty) ...[
+        SliverToBoxAdapter(child: Text('AT WORK', style: s.small.copyWith(color: s.accent))),
+        SliverList.builder(
+          itemCount: parked.length,
+          itemBuilder: (context, n) {
+            final p = parked[n];
+            return _row(context, s, '${p['title']}', p['asks'] == true ? 'Needs you' : '${p['doing']}',
+                () => _do(context, () => pc.ask('unpark', {'at': p['at']})),
+                small: true, color: p['asks'] == true ? s.warn : null);
+          },
+        ),
+      ],
+      if (t['todos'] != null) SliverToBoxAdapter(child: Todos(pc, leave: leave)),
+      SliverToBoxAdapter(
+        child: Padding(padding: const EdgeInsets.only(top: 6), child: Text('CHATS', style: s.small.copyWith(color: s.accent))),
+      ),
+      SliverList.builder(
+        itemCount: saved.length,
+        itemBuilder: (context, n) {
+          final c = saved[n];
+          final here = c['id'] == session, elsewhere = c['elsewhere'] == true;
+          return _row(context, s, '${c['title']}', ago(c['changed'] as int),
+              here ? leave : elsewhere ? () => tell(context, 'It is open in another window on the PC')
+                  : () => _do(context, () => pc.ask('resume', {'id': c['id']})),
+              on: here, color: elsewhere ? s.dim : null);
+        },
+      ),
+    ]);
+  }
+
+  Widget _row(BuildContext context, Skin s, String title, String right, VoidCallback go, {bool on = false, bool small = false, Color? color}) =>
+      Material(
+        color: on ? s['marked'] : Colors.transparent,
+        shape: s.box(null),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: go,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
+            child: Row(children: [
+              Expanded(
+                child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: s.body.copyWith(fontSize: 14, color: on ? s['chosen'] : color)),
+              ),
+              const SizedBox(width: 6),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: small ? 110 : 60),
+                child: Text(right, style: s.small.copyWith(color: on ? s['chosen'] : color), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+            ]),
+          ),
+        ),
+      );
+}
+
+/// What the project has open. "Do" and "Tidy" send it to Claude once it is idle.
+class Todos extends StatefulWidget {
+  const Todos(this.pc, {super.key, required this.leave});
+  final Pc pc;
+  final VoidCallback leave;
+
+  static final _open = <String>{};
+  static bool _shut = false;
+
+  @override
+  State<Todos> createState() => _TodosState();
+}
+
+class _TodosState extends State<Todos> {
+  Pc get pc => widget.pc;
+
+  Future<void> _send(Json more) async {
+    if (await attempt(context, () => pc.ask('todo', more)) && mounted) {
+      tell(context, 'It waits above the message field until Claude is idle');
+    }
+  }
+
+  Widget _buttons(Json more, {bool waits = false}) => waits
+      ? Text('Queued', style: context.skin.small)
+      : Row(mainAxisSize: MainAxisSize.min, children: [
+          Press('Tidy', () => _send({...more, 'tidy': true}), small: true, about: 'Only brings it up to date'),
+          const SizedBox(width: 4),
+          Press('Do', () => _send({...more, 'tidy': false}), small: true, about: 'Claude does it'),
+        ]);
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.skin, t = pc.tab;
+    final groups = t.list('todos'), made = t['todos_made'] == true, works = t['todos_works'] == true;
+    final all = groups.fold(0, (n, g) => n + (g['items'] as List).length);
+    Widget head(String text, bool open, VoidCallback tap, {Color? color, Widget? after}) => InkWell(
+      onTap: tap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(children: [
+          Icon(open ? Icons.arrow_drop_down : Icons.arrow_right, size: 20, color: s.dim),
+          Expanded(child: Text(text, style: s.body.copyWith(fontSize: 14, color: color), maxLines: 2, overflow: TextOverflow.ellipsis)),
+          ?after,
+        ]),
+      ),
+    );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      head(made ? 'TODO  ·  $all' : 'TODO', !Todos._shut, () => setState(() => Todos._shut = !Todos._shut), color: s.accent),
+      if (!Todos._shut) ...[
+        for (final g in groups) ...[
+          head('${g['name']} (${(g['items'] as List).length})', Todos._open.contains(g['name']), () {
+            setState(() => Todos._open.contains(g['name']) ? Todos._open.remove(g['name']) : Todos._open.add('${g['name']}'));
+          }, after: Todos._open.contains(g['name']) && (g['items'] as List).length > 1 ? _buttons({'group': g['name']}) : null),
+          if (Todos._open.contains(g['name']))
+            for (final i in (g['items'] as List).cast<Json>())
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 3, 0, 3),
+                child: Row(children: [
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => showDialog<void>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: Text('${i['title']}', style: s.head.copyWith(fontSize: s.size + 1)),
+                          content: SingleChildScrollView(
+                            child: SelectableText('${i['whole']}\n\n${i['file']}:${i['line']}', style: s.body),
+                          ),
+                        ),
+                      ),
+                      child: Text('${i['title']}', style: s.body.copyWith(fontSize: 13.5), maxLines: 4, overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  _buttons({'group': g['name'], 'title': i['title'], 'line': i['line']}, waits: i['waits'] == true),
+                ]),
+              ),
+        ],
+        if (made && all == 0 && !works) Text('Nothing is open', style: s.small),
+        const SizedBox(height: 4),
+        if (works)
+          Row(children: [const Busy(size: 12), const SizedBox(width: 8), Text('Haiku writes the list', style: s.small)])
+        else
+          Wrap(spacing: 6, runSpacing: 4, children: [
+            if (made) ...[
+              Press('Update', () => attempt(context, () => pc.ask('todo_make', {'over': false})), small: true,
+                  about: t['todos_changed'] == true ? 'The files have changed since. Haiku reads only the changes' : 'The files have not changed since'),
+              Press('Start over', () => attempt(context, () => pc.ask('todo_make', {'over': true})), small: true,
+                  about: 'Haiku makes the list again from all files. Costs about 1 to 6 cents at API prices'),
+            ] else
+              Press('Make the list', () => attempt(context, () => pc.ask('todo_make', {'over': true})), small: true,
+                  about: 'Haiku looks for the open work of this project. Costs about 1 to 6 cents at API prices'),
+          ]),
+      ],
+    ]);
+  }
+}
+
+/// Which projects test or build on the PC, and which wait for it.
+class Queue extends StatefulWidget {
+  const Queue(this.pc, {super.key});
+  final Pc pc;
+
+  @override
+  State<Queue> createState() => _QueueState();
+}
+
+class _QueueState extends State<Queue> {
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  /// About how long, in words.
+  static String _about(int s) => s < 60 ? '<1 min' : s < 3600 ? '${(s / 60).round()} min' : '${s ~/ 3600}h ${s ~/ 60 % 60}m';
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.skin;
+    final queue = widget.pc.tab['queue'] as Json? ?? const {};
+    final works = (queue['at_work'] as List? ?? const []).cast<Json>(), waits = (queue['waiting'] as List? ?? const []).cast<Json>();
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final at = waits.indexWhere((r) => r['here'] == true);
+    final mine = at >= 0
+        ? (waits[at]['next'] == true ? ' · next' : ' · place ${at + 1}')
+        : works.any((r) => r['here'] == true) ? ' · at work' : '';
+    Widget row(Json r, String mark, Color color, String time) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(children: [
+        SizedBox(width: 20, child: Text(mark, style: s.small.copyWith(color: color))),
+        Expanded(
+          child: Text('${r['name']}  ${r['what'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: s.small.copyWith(color: r['here'] == true ? s.accent : s.text)),
+        ),
+        Text(time, style: s.small.copyWith(color: color)),
+      ]),
+    );
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 170),
+      child: SingleChildScrollView(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Divider(height: 10, color: s.line),
+          Text('Live Queue$mine', style: s.small.copyWith(color: s.accent, fontWeight: FontWeight.w700)),
+          for (final r in works) row(r, '▶', s.good, r['since'] == null ? '' : clock((now - (r['since'] as int)).clamp(0, 1 << 30))),
+          for (final (n, r) in waits.indexed)
+            row(r, '${n + 1}.', s.dim, r['next'] == true ? 'now' : '${_about(r['left'] as int? ?? 0)}${r['more'] == true ? '+' : ''}'),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Every command of Claude, by a tap.
+class Commands extends StatelessWidget {
+  const Commands(this.pc, {super.key, required this.leave});
+  final Pc pc;
+  final VoidCallback leave;
+
+  Future<void> _tap(BuildContext context, Json e) async {
+    final name = '/${e['name']}';
+    final choices = (e['choices'] as List? ?? const []).cast<List<dynamic>>();
+    if (choices.isNotEmpty) {
+      final value = await choose<String>(context, name, [
+        for (final c in choices) ('${c[1]}', '${c[0]}', '${c[2]}'),
+        ('\u0000', 'Type it…', ''),
+      ], null);
+      if (value == null || !context.mounted) return;
+      if (value == '\u0000') return _fill('$name ');
+      final what = switch (e['name']) {
+        'model' => ('model', {'value': value}),
+        'effort' when value != 'auto' => ('effort', {'value': value}),
+        _ => ('say', {'text': '$name $value'}),
+      };
+      if (await attempt(context, () => pc.ask(what.$1, what.$2))) leave();
+      return;
+    }
+    if (e['run'] != true) return _fill('$name ');
+    if (await attempt(context, () => pc.ask('say', {'text': name}))) leave();
+  }
+
+  void _fill(String text) {
+    pc.draft.set(text);
+    leave();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: pc.tab,
+    builder: (context, _) {
+      final s = context.skin, groups = pc.tab.list('commands');
+      return SafeArea(
+        child: ListView(padding: const EdgeInsets.all(10), children: [
+          Text('Commands', style: s.head),
+          const FadingLine(),
+          if (groups.isEmpty) Text('Claude tells its commands once it runs here.', style: s.body.copyWith(color: s.dim)),
+          for (final g in groups) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 10, bottom: 4),
+              child: Text('${g['title']}', style: s.small.copyWith(color: s.accent)),
+            ),
+            for (final e in (g['all'] as List).cast<Json>())
+              InkWell(
+                onTap: () => _tap(context, e),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('/${e['name']}', style: s.body),
+                    if ('${e['about'] ?? ''}'.isNotEmpty) Text('${e['about']}', style: s.small, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  ]),
+                ),
+              ),
+          ],
+        ]),
+      );
+    },
+  );
+}

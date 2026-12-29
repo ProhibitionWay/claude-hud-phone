@@ -1,0 +1,522 @@
+/// The window: tabs, the conversation, and what stands around it. On a wide screen the side panel stays.
+library;
+
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/rendering.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'around.dart';
+import 'field.dart';
+import 'items.dart';
+import 'look.dart';
+import 'md.dart';
+import 'pages.dart';
+import 'parts.dart';
+import 'pc.dart';
+import 'side.dart';
+
+class Home extends StatefulWidget {
+  const Home(this.pc, {super.key});
+  final Pc pc;
+
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> {
+  final _page = GlobalKey<ScaffoldState>();
+  final _talk = GlobalKey<ConversationState>();
+  final _bars = ValueNotifier(false);
+
+  /// A panel is open at the side. Flutter does not tell Android by itself that "back" is for it.
+  final _panel = ValueNotifier(false);
+
+  Pc get pc => widget.pc;
+
+  @override
+  void dispose() {
+    _panel.dispose();
+    _bars.dispose();
+    super.dispose();
+  }
+
+  void _shut() {
+    _page.currentState
+      ?..closeDrawer()
+      ..closeEndDrawer();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.skin;
+    final size = MediaQuery.sizeOf(context);
+    final wide = size.width >= 840;
+    Widget side() => Side(pc, leave: _shut, commands: () {
+      _page.currentState?.closeDrawer();
+      _page.currentState?.openEndDrawer();
+    });
+    return ListenableBuilder(
+      listenable: Listenable.merge([pc.key, _panel]),
+      builder: (context, _) => PopScope(
+        // Back closes nothing by mistake: from the page for a new tab it goes to a tab.
+        canPop: !_panel.value && (pc.key.value != null || pc.hub.list('tabs').isEmpty),
+        onPopInvokedWithResult: (done, _) {
+          if (_panel.value) return _shut();
+          final tabs = pc.hub.list('tabs');
+          if (!done && tabs.isNotEmpty) pc.see(tabs.first['key'] as int);
+        },
+        child: Scaffold(
+          key: _page,
+          onDrawerChanged: (open) => _panel.value = open,
+          onEndDrawerChanged: (open) => _panel.value = open,
+          drawer: wide ? null : Drawer(width: min(330, size.width * 0.88), child: side()),
+          endDrawer: pc.key.value == null ? null : Drawer(width: min(330, size.width * 0.88), child: Commands(pc, leave: _shut)),
+          drawerEdgeDragWidth: 28,
+          body: SafeArea(
+            child: Row(children: [
+              if (wide) ...[SizedBox(width: 290, child: side()), VerticalDivider(width: 1, color: s.line)],
+              Expanded(
+                child: Column(children: [
+                  Tabs(pc, menu: wide ? null : () => _page.currentState?.openDrawer()),
+                  Unreached(pc),
+                  Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 900),
+                        child: pc.key.value == null
+                            ? NewTab(pc, key: const ValueKey('new'))
+                            : Column(children: [
+                                Expanded(child: Conversation(pc, key: _talk)),
+                                Passing(pc),
+                                Gauges(pc, _bars),
+                                Field(pc, sent: () => _talk.currentState?.toEnd()),
+                              ]),
+                      ),
+                    ),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Why nothing goes on, while the PC can't be reached.
+class Unreached extends StatelessWidget {
+  const Unreached(this.pc, {super.key});
+  final Pc pc;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: pc.reach,
+    builder: (context, _) {
+      final s = context.skin;
+      if (pc.reach.value == Reach.there) return const SizedBox();
+      final calls = pc.reach.value == Reach.calling;
+      return Container(
+        color: s.card,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(children: [
+          const Busy(),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              calls ? 'Connecting to the PC…' : "The PC can't be reached. Is it on, and Claude HUD open there?",
+              style: s.body.copyWith(color: calls ? s.dim : s.warn, fontSize: 14),
+            ),
+          ),
+          if (!calls) Press('Try again', pc.call, small: true),
+        ]),
+      );
+    },
+  );
+}
+
+/// The projects as tabs, each with its sign.
+class Tabs extends StatelessWidget {
+  const Tabs(this.pc, {super.key, this.menu});
+  final Pc pc;
+  final VoidCallback? menu;
+
+  static const _told = {
+    'asks': 'Needs you',
+    'working': 'Working',
+    'shell': 'Done, but a command still runs',
+    'limit': 'Goes on once the usage limit has reset',
+    'done': 'Done',
+    'quiet': 'Open',
+  };
+
+  Future<void> _close(BuildContext context, Json t) async {
+    final what = await choose<String>(context, '${t['name']}', const [('close', 'Close', 'The conversation stays in the list')], null);
+    if (what == null || !context.mounted) return;
+    await attempt(context, () async {
+      final v = await pc.ask('close', {'key': t['key']});
+      if (v is! Map || v['sure'] != true || !context.mounted) return;
+      final yes = await sure(context, 'Close ${t['name']}?', const [
+        ('Claude is at work there, or messages wait for their time. Closing ends it.', null),
+      ], 'Close', color: context.skin.bad);
+      if (yes) await pc.ask('close', {'key': t['key'], 'sure': true});
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([pc.hub, pc.key]),
+    builder: (context, _) {
+      final s = context.skin, tabs = pc.hub.list('tabs');
+      final asks = tabs.any((t) => t['sign'] == 'asks' && t['key'] != pc.key.value);
+      return Container(
+        height: 46,
+        color: s['strip'],
+        child: Row(children: [
+          if (menu != null)
+            Stack(children: [
+              IconButton(tooltip: 'Side panel', icon: Icon(Icons.menu, color: s.accent), onPressed: menu),
+              // A tab that needs somebody may be out of sight.
+              if (asks) Positioned(right: 8, top: 8, child: CircleAvatar(radius: 4, backgroundColor: s.warn)),
+            ]),
+          Expanded(
+            child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.only(top: 5), children: [
+              for (final t in tabs) _tab(context, s, t),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 0, 8, 5),
+                child: Press('+', () => pc.see(null), small: true, on: pc.key.value == null, about: 'New tab'),
+              ),
+            ]),
+          ),
+        ]),
+      );
+    },
+  );
+
+  Widget _tab(BuildContext context, Skin s, Json t) {
+    final on = t['key'] == pc.key.value, sign = '${t['sign']}';
+    final color = switch (sign) {
+      'asks' || 'limit' => s.warn,
+      'working' || 'shell' => s.accent,
+      'done' => s.good,
+      _ => t['admin'] == true ? s['admin'] : s.dim,
+    };
+    final questions = t['questions'] as int? ?? 0;
+    return Semantics(
+      button: true,
+      selected: on,
+      label: '${t['name']}, ${_told[sign] ?? ''}',
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: () => pc.see(t['key'] as int),
+        onLongPress: () => _close(context, t),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 190, minWidth: 90),
+          margin: const EdgeInsets.only(left: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          decoration: BoxDecoration(
+            color: on ? (s.terminal ? s.deep : s['button']) : Colors.transparent,
+            borderRadius: s.night ? null : const BorderRadius.vertical(top: Radius.circular(6)),
+            border: on && !s.terminal && !s.night ? Border(top: BorderSide(color: s.accent, width: 2)) : null,
+          ),
+          foregroundDecoration: on && s.night ? BoxDecoration(border: Border(top: BorderSide(color: s.accent, width: 2))) : null,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Sign(sign, color),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text('${t['name']}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: s.body.copyWith(color: t['admin'] == true ? s['admin'] : (on ? s.text : s.dim))),
+            ),
+            if (questions > 0) Padding(padding: const EdgeInsets.only(left: 6), child: Text('?$questions', style: s.small.copyWith(color: s.warn))),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// The picture on a tab: each state has a shape of its own, not only a colour.
+class Sign extends StatefulWidget {
+  const Sign(this.sign, this.color, {super.key});
+  final String sign;
+  final Color color;
+
+  @override
+  State<Sign> createState() => _SignState();
+}
+
+class _SignState extends State<Sign> with SingleTickerProviderStateMixin {
+  late final _turn = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
+
+  void _run() {
+    final moves = widget.sign == 'working' || widget.sign == 'shell';
+    if (moves && !_turn.isAnimating) _turn.repeat();
+    if (!moves) _turn.stop();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _run();
+  }
+
+  @override
+  void didUpdateWidget(Sign old) {
+    super.didUpdateWidget(old);
+    _run();
+  }
+
+  @override
+  void dispose() {
+    _turn.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.sign == 'asks'
+      ? Icon(Icons.back_hand, size: 14, color: widget.color)
+      : RepaintBoundary(child: CustomPaint(size: const Size.square(14), painter: _SignPainter(widget.sign, widget.color, _turn)));
+}
+
+class _SignPainter extends CustomPainter {
+  _SignPainter(this.sign, this.color, this.turn) : super(repaint: turn);
+  final String sign;
+  final Color color;
+  final Animation<double> turn;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final at = size.center(Offset.zero);
+    final line = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke;
+    switch (sign) {
+      case 'working':
+        canvas.drawArc(Rect.fromCircle(center: at, radius: 5), turn.value * 2 * pi, 1.5 * pi, false, line..strokeWidth = 2);
+      case 'shell':
+        line.strokeWidth = 1.7;
+        canvas.drawPath(
+          Path()
+            ..moveTo(at.dx - 5.5, at.dy - 4)
+            ..lineTo(at.dx - 1.5, at.dy)
+            ..lineTo(at.dx - 5.5, at.dy + 4),
+          line,
+        );
+        if (turn.value < 0.5) canvas.drawLine(at + const Offset(0.5, 4.5), at + const Offset(6, 4.5), line);
+      case 'done':
+        canvas.drawCircle(at, 4, Paint()..color = color);
+      default:
+        canvas.drawCircle(at, 3.5, line..strokeWidth = 1.2);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SignPainter old) => old.sign != sign || old.color != color;
+}
+
+/// The conversation. New things come below `_split` and older ones above it, so that nothing one reads ever moves.
+class Conversation extends StatefulWidget {
+  const Conversation(this.pc, {super.key});
+  final Pc pc;
+
+  @override
+  State<Conversation> createState() => ConversationState();
+}
+
+class ConversationState extends State<Conversation> {
+  final _scroll = ScrollController();
+  final _opened = Opened();
+  static const _middle = ValueKey('middle');
+
+  /// The number of the first item below the middle.
+  int _split = 0;
+  int _turn = -1;
+  bool _follows = true;
+  final _away = ValueNotifier(false);
+  bool _asks = false;
+
+  Pc get pc => widget.pc;
+
+  @override
+  void initState() {
+    super.initState();
+    pc.talk.addListener(_changed);
+    _scroll.addListener(_scrolled);
+    _changed();
+  }
+
+  @override
+  void dispose() {
+    pc.talk.removeListener(_changed);
+    _scroll.dispose();
+    _opened.dispose();
+    _away.dispose();
+    super.dispose();
+  }
+
+  void _changed() {
+    if (_turn != pc.talk.turn || pc.talk.items.isEmpty) {
+      _turn = pc.talk.turn;
+      _opened.clear();
+      _follows = true;
+      _split = pc.talk.items.isEmpty ? 0 : (pc.talk.items.last['i'] as int) + 1;
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+    }
+    if (_follows) _down();
+    if (mounted) setState(() {});
+  }
+
+  void _down() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted || !_follows || !_scroll.hasClients) return;
+    final end = _scroll.position.maxScrollExtent;
+    if (_scroll.offset < end) {
+      _scroll.jumpTo(end);
+      // Only now it is known how high the last ones are.
+      _down();
+    }
+  });
+
+  void _scrolled() {
+    final p = _scroll.position;
+    // Only a finger leaves the end. New lines and the keyboard move the page too.
+    if (p.userScrollDirection != ScrollDirection.idle) _follows = p.pixels >= p.maxScrollExtent - 40;
+    _away.value = p.pixels < p.maxScrollExtent - 400;
+    if (p.pixels <= p.minScrollExtent + 300) _earlier();
+  }
+
+  Future<void> _earlier() async {
+    if (_asks || (pc.talk.first == 0 && pc.tab['earlier'] != true) || pc.talk.items.isEmpty) return;
+    _asks = true;
+    pc.talk.wantsEarlier();
+    try {
+      await pc.ask('earlier');
+    } on Refused {
+      // At the next try.
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    _asks = false;
+  }
+
+  void toEnd() {
+    _follows = true;
+    if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    _down();
+  }
+
+  void _back(int item) => attempt(context, () => pc.ask('rewind', {'item': item}));
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.skin, talk = pc.talk;
+    final units = unitsOf(talk.items);
+    final cut = units.indexWhere((u) => (u.first['i'] as int) >= _split);
+    final above = cut < 0 ? units : units.sublist(0, cut), below = cut < 0 ? const <List<Json>>[] : units.sublist(cut);
+    Widget unit(List<Json> u) => Padding(
+      key: ValueKey(u.first['i']),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: ListenableBuilder(
+        listenable: Listenable.merge([_opened, pc.tab]),
+        builder: (context, _) => Unit(u, pc: pc, opened: _opened, back: _back),
+      ),
+    );
+    if (talk.items.isEmpty && talk.text.isEmpty) return _Welcome(pc);
+    return Stack(children: [
+      SelectionArea(
+        child: Scrollbar(
+          controller: _scroll,
+          child: NotificationListener<ScrollMetricsNotification>(
+            onNotification: (_) {
+              if (_follows) _down();
+              return false;
+            },
+            child: CustomScrollView(
+              controller: _scroll,
+              center: _middle,
+              // The middle begins at the lower edge: what is above it fills the screen.
+              anchor: 1,
+              slivers: [
+                if (talk.first > 0 || pc.tab['earlier'] == true)
+                  const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(14), child: Center(child: Busy()))),
+                SliverList.builder(itemCount: above.length, itemBuilder: (_, n) => unit(above[above.length - 1 - n])),
+                SliverList.builder(key: _middle, itemCount: below.length, itemBuilder: (_, n) => unit(below[n])),
+                SliverToBoxAdapter(child: _live(s)),
+              ],
+            ),
+          ),
+        ),
+      ),
+      ValueListenableBuilder(
+        valueListenable: _away,
+        builder: (_, away, _) => away
+            ? Positioned(right: 12, bottom: 8, child: Press('Latest', toEnd, color: s.accent, small: true, icon: Icons.arrow_downward))
+            : const SizedBox(),
+      ),
+    ]);
+  }
+
+  /// What Claude writes right now, and how long the last turn took.
+  Widget _live(Skin s) => ListenableBuilder(
+    listenable: pc.tab,
+    builder: (context, _) {
+      final talk = pc.talk, thinks = pc.tab['detail'] != 'Normal';
+      final worked = pc.tab['worked'] as int?;
+      final text = talk.text.isEmpty ? null : Markdown(talk.text);
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (thinks && talk.thinking.isNotEmpty) Text(talk.thinking, style: s.body.copyWith(color: s.dim)),
+          if (text != null) Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: s.terminal ? Beside('●', s.strong, text) : text),
+          if (worked != null && worked > 0 && pc.tab['busy'] != true)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('${s.terminal ? '✻ ' : ''}Worked for ${span(worked)}', style: s.small),
+            ),
+        ]),
+      );
+    },
+  );
+}
+
+/// An empty conversation: where we are, and the way to go on.
+class _Welcome extends StatelessWidget {
+  const _Welcome(this.pc);
+  final Pc pc;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([pc.tab, pc.problem, pc.reach]),
+    builder: (context, _) {
+      final s = context.skin, t = pc.tab;
+      final why = pc.problem.value;
+      if (why != null || t['name'] == null || t['opening'] == true) {
+        return Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Figure(mood: pc.reach.value == Reach.there ? 'Waiting' : 'Offline', size: 150),
+            const SizedBox(height: 14),
+            if (why != null)
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: Text(why, style: s.body, textAlign: TextAlign.center)),
+          ]),
+        );
+      }
+      final last = t.list('saved').where((c) => c['elsewhere'] != true).firstOrNull;
+      final chatting = t['chatting'] == true;
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(18),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Figure(mood: '${t['mood'] ?? 'Idle'}', size: 150),
+            const SizedBox(height: 18),
+            Text(chatting ? 'Chat with Claude' : 'What should Claude do in ${t['name']}?', style: s.head, textAlign: TextAlign.center),
+            if (!chatting) Text('${t['folder']}', style: s.small, textAlign: TextAlign.center),
+            const SizedBox(height: 14),
+            if (last != null)
+              Press('Go on with: ${last['title']} (${ago(last['changed'] as int)})',
+                  () => attempt(context, () => pc.ask('resume', {'id': last['id']}))),
+          ]),
+        ),
+      );
+    },
+  );
+}
