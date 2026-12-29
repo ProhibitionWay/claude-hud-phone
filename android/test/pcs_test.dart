@@ -1,7 +1,10 @@
 import 'dart:convert';
 
 import 'package:claude_hud_phone/store.dart';
+import 'package:claude_hud_phone/look.dart';
+import 'package:claude_hud_phone/pages.dart';
 import 'package:flutter_test/flutter_test.dart' hide Fake;
+import 'package:material_ui/material_ui.dart';
 
 import 'fake.dart';
 
@@ -43,4 +46,39 @@ void main() {
     await pc.load();
     expect(pc.paired.value, false);
   });
+
+  for (final before in [true, false]) {
+    testWidgets('leaving the app while it is added breaks nothing: ${before ? 'before' : 'after'} the yes', (t) async {
+      t.view.physicalSize = const Size(1080, 2400);
+      t.view.devicePixelRatio = 2.625;
+      addTearDown(t.view.reset);
+      final pc = Pc(MemoryStore(), line: (_, hear) => fake = Fake(hear));
+      final calls = <Json>[];
+      final skin = Skin(Look.jarvis);
+      await t.pumpWidget(Dress(skin: skin, child: MaterialApp(theme: skin.theme, home: Pairing(pc, line: (what, hear) {
+        calls.add(what);
+        return fake = Fake(hear);
+      }))));
+      await t.enterText(find.byType(EditableText).first, 'CODE');
+      await t.pump();
+      await t.tap(find.text('Go on'));
+      await t.pump();
+      fake.number('111 222 333 444', {'address': 'x'});
+      await t.pump();
+      if (before) fake.gone();
+      await t.pump();
+      expect(find.text('111 222 333 444'), findsOneWidget);
+      await t.tap(find.text('Yes, the same'));
+      await t.pump();
+      if (!before) fake.gone();
+      await t.pump();
+      expect(find.text('111 222 333 444'), findsOneWidget);
+      expect(calls.last, {'peer': {'address': 'x'}});
+      expect(pc.paired.value, false);
+      fake.there();
+      await t.pump();
+      expect((pc.paired.value, calls.length), (true, 2));
+      await end(t, pc);
+    });
+  }
 }

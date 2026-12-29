@@ -443,8 +443,11 @@ class Locked extends StatelessWidget {
 
 /// Adds this phone: the code from the PC, then the same number on both.
 class Pairing extends StatefulWidget {
-  const Pairing(this.pc, {super.key});
+  const Pairing(this.pc, {super.key, this.line});
   final Pc pc;
+
+  /// For tests.
+  final Talks? Function(Json what, void Function(Json) hear)? line;
 
   @override
   State<Pairing> createState() => _PairingState();
@@ -473,7 +476,7 @@ class _PairingState extends State<Pairing> {
       _calls = true;
       _number = _peer = _why = null;
     });
-    _line = Line.start({'code': code.trim()}, _news);
+    _line = (widget.line ?? Line.start)({'code': code.trim()}, _news);
     if (_line == null) {
       setState(() {
         _calls = false;
@@ -492,18 +495,24 @@ class _PairingState extends State<Pairing> {
     to.popUntil((r) => r.isFirst);
   }
 
+  /// As one that is known, until the PC has said yes too.
+  void _callAgain() {
+    _again = true;
+    _line = (widget.line ?? Line.start)({'peer': _peer}, _news);
+  }
+
   void _news(Json v) {
     if (!mounted) return;
     switch (v['t']) {
       case 'there' when _yes && _peer != null:
         _done(_peer!);
-      case 'gone' || 'failed' when _yes && _peer != null:
-        // Android cuts the line when another app is in front, for example to tell somebody at the PC the number. It calls
-        // as one that is known, until the PC has said yes too.
+      case 'gone' || 'failed' when _number != null && _peer != null:
+        // Android cuts the line when another app is in front, for example to tell somebody at the PC the number: also before
+        // the yes here. The number stays.
         if (_again) return;
-        _again = true;
         _line?.end();
-        _line = Line.start({'peer': _peer}, _news);
+        _line = null;
+        if (_yes) _callAgain();
       case 'number':
         setState(() {
           _number = '${v['number']}';
@@ -556,7 +565,12 @@ class _PairingState extends State<Pairing> {
           Row(children: [
             Expanded(child: Press('Yes, the same', () {
               final name = _name.text.trim();
-              if (_line?.say({'t': 'yes', 'name': name.isEmpty ? 'Phone' : name}) ?? false) setState(() => _yes = true);
+              final said = _line?.say({'t': 'yes', 'name': name.isEmpty ? 'Phone' : name}) ?? false;
+              setState(() => _yes = true);
+              if (!said) {
+                _line?.end();
+                _callAgain();
+              }
             }, color: s.good)),
             const SizedBox(width: 10),
             Expanded(child: Press('No', _stop, color: s.bad)),
