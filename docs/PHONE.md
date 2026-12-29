@@ -15,9 +15,15 @@ on the PC. It talks to the **window** of Claude HUD, so that has to be open ther
 The PC shows a code (QR or text): its addresses, its public key and a secret; valid once, for 5 minutes. Both then show a number of 12 digits, made from both
 keys. Only after a yes on both sides each keeps the other: the PC with DPAPI, the phone with the Android Keystore. "Remove" on the PC cuts a phone off at once.
 
+**From afar** (nobody at the PC): `claude-hud.exe --add-phone [RELAY]` on the PC asks the app that is open for a code that counts 15 minutes
+(and switches the phone connection on, with a relay if one is named). The phone shows the number, its owner tells it, and `--phone-number "…"` finishes
+it. The command never says the number itself; one wrong number voids the code; `phones.log` has it all. Code: `afar.rs`.
+
+A phone can know several PCs and goes from one to the other (side panel, settings); the names are those the PCs tell.
+
 ## The network
-The phone calls; the PC listens on port 47830, only on its addresses in the home network and in Tailscale, never on a public one. No router has to be opened, no
-server is between. Whoever has no key gets no answer. Android cuts the line some seconds after the app goes to the background: the app then connects again.
+The phone calls; the PC listens on port 47830, only on its addresses in the home network and in Tailscale, never on a public one. No router has to be opened.
+If the owner switches it on, the PC also waits at a relay, a server that joins both and can't read them: `docs/RELAY.md`. Whoever has no key gets no answer. Android cuts the line some seconds after the app goes to the background: the app then connects again.
 
 ## The messages (JSON)
 PC to phone, only what has changed: `hello{address}`, `hub{set:{tabs[{key,name,sign,admin,chat,questions}],look,version,pc,address}}`, `tab{key,set}`,

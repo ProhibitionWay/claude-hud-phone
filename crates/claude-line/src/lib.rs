@@ -1,15 +1,19 @@
-//! The line between two PCs, without anybody in between. The one who invites listens on a port, the other calls.
+//! The line between two apps, without anybody in between, or over a relay that can't read it ([`relay`]).
+//! The one who invites listens on a port, the other calls.
 //! All of it goes through the Noise protocol (`XKpsk0`): already the first message can only be made with the secret of the
 //! invitation and is only for the key in it, so whoever has no invitation gets no answer at all.
 //! Then both work out a number for the owners to compare. The one who invites has to settle its part before it sees the other's
 //! (`commit`), so somebody in between has one guess among a million millions, and can't try until the numbers fit.
 
+pub mod relay;
+
+use relay::Room;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use snow::{Builder, HandshakeState, StatelessTransportState};
 use std::{
     io::{self, Read, Write},
-    net::{IpAddr, Shutdown, TcpListener, TcpStream, ToSocketAddrs},
+    net::{IpAddr, Shutdown, TcpListener, TcpStream},
     sync::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -41,6 +45,8 @@ const STRANGERS: usize = 8;
 const PING: Duration = Duration::from_secs(20);
 const SILENCE: Duration = Duration::from_secs(60);
 const AGAIN: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
+/// Calls that wait at a relay, so that two phones can come at once.
+const SPARES: usize = 2;
 /// Of one piece on the line, without what the encryption adds.
 const PIECE: usize = 60_000;
 
@@ -64,6 +70,13 @@ fn hash(parts: &[&[u8]]) -> Key {
 
 fn key(from: &[u8]) -> Option<Key> {
     from.try_into().ok()
+}
+
+/// A key that was written with 64 digits.
+pub fn unhex(text: &str) -> Option<Key> {
+    let text = Some(text).filter(|t| t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    let all: Option<Vec<u8>> = (0..32).map(|i| u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).ok()).collect();
+    key(&all?)
 }
 
 /// What the one who invites gives to the other.
@@ -143,11 +156,7 @@ impl Peer {
     }
 
     pub fn read(v: &Value) -> Option<Peer> {
-        let hex = |name: &str| {
-            let text = v[name].as_str().filter(|t| t.is_ascii() && t.len() == 64)?;
-            let all: Option<Vec<u8>> = (0..32).map(|i| u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).ok()).collect();
-            key(&all?)
-        };
+        let hex = |name: &str| unhex(v[name].as_str()?);
         Some(Peer {
             hosts: v["hosts"].as_bool()?,
             address: v["address"].as_str()?.into(),
@@ -362,26 +371,37 @@ impl Line {
         let shared = self.shared.clone();
         thread::spawn(move || {
             while !shared.stopped() {
-                // More than one, with commas between them: at home, and on the way.
+                // More than one, with commas between them: at home, on the way, over a relay.
                 let all: Vec<&str> = address.split(',').collect();
                 let time = Duration::from_secs(if all.len() > 1 { 3 } else { 8 });
-                let to: Vec<_> = all.iter().filter_map(|a| a.to_socket_addrs().ok()).flatten().collect();
-                let stream = to.iter().find_map(|a| TcpStream::connect_timeout(a, time).ok());
-                let why = match stream {
-                    None => {
-                        "Nobody can be reached at the address. The other app has to be open, and its port open in the router."
+                let mut why = "Nobody can be reached at the address. The other app has to be open, and its port open in the router.";
+                for one in all {
+                    if shared.stopped() {
+                        return;
                     }
-                    Some(stream) => match greet(&stream, &[(&access, shared.talk)], false) {
-                        Some((_, met)) => {
-                            serve(&shared, stream, &access, met, false);
-                            ""
-                        }
-                        None if again => {
-                            "The other app does not answer. If the other person has ended this chat, disconnect here too."
-                        }
-                        None => "No answer. The invitation is wrong, too old, or was used already.",
-                    },
-                };
+                    let (at, room) = relay::read(one).map_or((one, None), |(at, room)| (at, Some(room)));
+                    let Some(stream) = relay::connect(at, if room.is_some() { time.max(GREETING) } else { time })
+                    else {
+                        continue;
+                    };
+                    if let Some(room) = room
+                        && let Err(no) = relay::knock(&stream, &room)
+                    {
+                        why = no;
+                        continue;
+                    }
+                    // At another place somebody else can have the address of home: then the next one is tried.
+                    if let Some((_, met)) = greet(&stream, &[(&access, shared.talk)], false) {
+                        serve(&shared, stream, &access, met, false);
+                        why = "";
+                        break;
+                    }
+                    why = if again {
+                        "The other app does not answer. If the other person has ended this chat, disconnect here too."
+                    } else {
+                        "No answer. The invitation is wrong, too old, or was used already."
+                    };
+                }
                 if !why.is_empty() && !shared.tell(0, News::Failed(why.into())) || !again {
                     return;
                 }
@@ -438,6 +458,8 @@ struct Open {
     strangers: AtomicUsize,
     /// Why it does not listen, by its place.
     problems: Mutex<Vec<(IpAddr, String)>>,
+    /// How it is with the relay. `None`: it waits there.
+    relay: Mutex<Option<String>>,
 }
 
 impl Open {
@@ -497,6 +519,40 @@ impl Open {
         }
     }
 
+    /// Waits at a relay. A phone that comes takes the connection, then the next one is made.
+    fn attend(self: &Arc<Self>, room: &Room) {
+        let say = |how: Option<&str>| {
+            *self.relay.lock().unwrap_or_else(PoisonError::into_inner) = how.map(str::to_owned);
+        };
+        let stopped = || self.stop.load(Ordering::Relaxed);
+        let mut pause = AGAIN;
+        while !stopped() {
+            let settled = std::cell::Cell::new(false);
+            let how = relay::connect(&room.relay, GREETING).ok_or("The relay can't be reached.").and_then(|stream| {
+                let settle = || {
+                    settled.set(true);
+                    say(None);
+                };
+                relay::wait(&stream, room, settle, stopped).map(|()| stream)
+            });
+            if settled.get() {
+                pause = AGAIN;
+            }
+            match how {
+                Ok(stream) => self.meet(stream),
+                Err(why) => {
+                    say(Some(why));
+                    let end = Instant::now() + pause;
+                    while !stopped() && Instant::now() < end {
+                        thread::sleep(Duration::from_millis(50));
+                    }
+                    // A relay that is down is not called more and more.
+                    pause = (pause * 2).min(AGAIN * 6);
+                }
+            }
+        }
+    }
+
     fn meet(self: &Arc<Self>, stream: TcpStream) {
         if self.strangers.fetch_add(1, Ordering::Relaxed) >= STRANGERS {
             self.strangers.fetch_sub(1, Ordering::Relaxed);
@@ -531,6 +587,20 @@ impl Port {
             thread::spawn(move || open.listen(place, port));
         }
         Port { open }
+    }
+
+    /// Also over a relay, for those who can't come to the port.
+    pub fn relay(&self, room: &Room) {
+        *self.open.relay.lock().unwrap_or_else(PoisonError::into_inner) = Some("Calling the relay…".into());
+        for _ in 0..SPARES {
+            let (open, room) = (self.open.clone(), room.clone());
+            thread::spawn(move || open.attend(&room));
+        }
+    }
+
+    /// Why nobody can come over the relay. `None`: all is well, or there is none.
+    pub fn relay_problem(&self) -> Option<String> {
+        self.open.relay.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// Why it does not listen somewhere.

@@ -83,6 +83,15 @@ class Talk extends ChangeNotifier {
   }
 }
 
+/// A PC this phone was added to: its name, as it tells it, and the keys.
+class Known {
+  Known(this.peer, [this.name = 'PC']);
+  final Json peer;
+  String name;
+
+  Json get kept => {'name': name, 'peer': peer};
+}
+
 class Pc {
   Pc(this.store, {Talks? Function(Json what, void Function(Json) hear)? line}) : _line = line ?? Line.start;
 
@@ -112,7 +121,11 @@ class Pc {
 
   /// The look the owner has chosen here. Null: that of the PC.
   Look? ownLook;
-  Json? _peer;
+
+  /// All the PCs this phone was added to, in the order they were added, and the one that is used now.
+  final pcs = ValueNotifier<List<Known>>(const []);
+  Known? now;
+  int _lines = 0;
   Talks? _call;
   final _asked = <int, Completer<dynamic>>{};
 
@@ -129,19 +142,30 @@ class Pc {
   int _seeing = 0;
 
   Draft get draft => drafts.putIfAbsent(key.value, Draft.new);
-  String get name => hub['pc'] as String? ?? 'PC';
+  String get name => now?.name ?? 'PC';
 
   Future<void> load() async {
-    final peer = await store.read('peer');
     ownLook = Look.read(await store.read('look'));
     look.value = ownLook ?? Look.read(await store.read('pc_look')) ?? Look.jarvis;
     lock.value = await store.read('lock') != 'off';
     _last = await store.read('tab');
-    if (peer != null) {
-      _peer = jsonDecode(peer) as Json;
-      paired.value = true;
+    final kept = await store.read('pcs'), one = await store.read('peer');
+    if (kept != null) {
+      final all = jsonDecode(kept) as Json;
+      pcs.value = [for (final p in (all['all'] as List).cast<Json>()) Known(p['peer'] as Json, p['name'] as String)];
+      now = pcs.value.elementAtOrNull(all['now'] as int? ?? 0) ?? pcs.value.firstOrNull;
+    } else if (one != null) {
+      // Up to v0.1.1 there was one.
+      now = Known(jsonDecode(one) as Json);
+      pcs.value = [now!];
+      await _keep();
+      await store.write('peer', null);
     }
+    paired.value = now != null;
   }
+
+  Future<void> _keep() => store.write('pcs', pcs.value.isEmpty
+      ? null : jsonEncode({'now': pcs.value.indexOf(now ?? pcs.value.first), 'all': [for (final p in pcs.value) p.kept]}));
 
   void wear(Look? own) {
     ownLook = own;
@@ -158,41 +182,58 @@ class Pc {
 
   void call() {
     hangUp();
-    final peer = _peer;
+    final peer = now?.peer;
     if (peer == null) return;
     reach.value = Reach.calling;
     _since = DateTime.now();
-    _call = _line({'peer': peer}, _news);
+    // What an ended line still had to say is of another PC.
+    final n = ++_lines;
+    _call = _line({'peer': peer}, (v) => n == _lines ? _news(v) : null);
   }
 
   void hangUp() {
+    _lines++;
     _call?.end();
     _call = null;
     _gone();
   }
 
-  /// Paired: from now on with this PC.
+  /// Paired: from now on with this PC. The others stay.
   Future<void> meet(Json peer) async {
-    _peer = peer;
-    await store.write('peer', jsonEncode(peer));
+    final known = Known(peer);
+    pcs.value = [...pcs.value, known];
+    await turnTo(known);
     paired.value = true;
-    call();
   }
 
-  /// Forgets the PC and all that came from it.
-  Future<void> forget() async {
+  /// Another of the PCs. What was on screen belongs to the one before.
+  Future<void> turnTo(Known? to) async {
+    if (to == now) return;
     hangUp();
-    _peer = null;
-    for (final k in ['peer', 'tab', 'pc_look']) {
-      await store.write(k, null);
-    }
+    now = to;
     _last = null;
     drafts.clear();
     hub.clear();
     tab.clear();
     talk.clear();
     key.value = null;
-    paired.value = false;
+    problem.value = null;
+    since = null;
+    _chosen = false;
+    pcs.value = [...pcs.value];
+    call();
+    await _keep();
+    for (final k in ['tab', 'pc_look']) {
+      await store.write(k, null);
+    }
+  }
+
+  /// Forgets this PC and all that came from it, and goes on with the next one.
+  Future<void> forget(Known gone) async {
+    pcs.value = [for (final p in pcs.value) if (p != gone) p];
+    if (gone == now) await turnTo(pcs.value.firstOrNull);
+    await _keep();
+    paired.value = now != null;
   }
 
   void _gone() {
@@ -227,12 +268,19 @@ class Pc {
     switch (v['t']) {
       case 'hello':
         final address = v['address'] as String? ?? '';
-        if (address.isNotEmpty && _peer != null && _peer!['address'] != address) {
-          _peer!['address'] = address;
-          store.write('peer', jsonEncode(_peer));
+        final peer = now?.peer;
+        if (address.isNotEmpty && peer != null && peer['address'] != address) {
+          peer['address'] = address;
+          _keep();
         }
       case 'hub':
         hub.put(v['set'] as Json);
+        final called = hub['pc'] as String? ?? '';
+        if (called.isNotEmpty && now != null && now!.name != called) {
+          now!.name = called;
+          pcs.value = [...pcs.value];
+          _keep();
+        }
         final theirs = Look.read(hub['look']);
         if (theirs != null) {
           store.write('pc_look', theirs.name);

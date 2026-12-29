@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -334,6 +335,20 @@ class _ChangesState extends State<Changes> {
   }
 }
 
+/// The PCs of this phone; a tap goes over to another.
+class Pcs extends StatelessWidget {
+  const Pcs(this.pc, {super.key});
+  final Pc pc;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Wrap(spacing: 6, runSpacing: 6, children: [
+      for (final p in pc.pcs.value) Press(p.name, () => pc.turnTo(p), on: p == pc.now, small: true),
+    ]),
+  );
+}
+
 /// The few things that are this phone's own.
 class Settings extends StatelessWidget {
   const Settings(this.pc, {super.key});
@@ -341,7 +356,7 @@ class Settings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([pc.look, pc.lock, pc.reach, pc.hub]),
+    listenable: Listenable.merge([pc.look, pc.lock, pc.reach, pc.hub, pc.pcs]),
     builder: (context, _) {
       final s = context.skin;
       final there = pc.reach.value == Reach.there;
@@ -362,19 +377,22 @@ class Settings extends StatelessWidget {
                 ]),
               ),
             ),
-          title('PC'),
-          Text(pc.name, style: s.body),
+          title(pc.pcs.value.length > 1 ? 'PCS' : 'PC'),
+          pc.pcs.value.length > 1 ? Pcs(pc) : Text(pc.name, style: s.body),
           Text(there ? 'Connected' : "Can't be reached", style: s.small.copyWith(color: there ? s.good : s.warn)),
           const SizedBox(height: 8),
-          Wrap(children: [
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            Press('Add another PC', () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Pairing(pc))), small: true),
             Press('Remove this PC', () async {
-              final yes = await sure(context, 'Remove this PC?', const [
+              final gone = pc.now;
+              if (gone == null) return;
+              final yes = await sure(context, 'Remove ${gone.name}?', const [
                 ('This phone forgets the PC. To use it again, add it again with a new code. Remove the phone on the PC too: '
                     'Settings, Phone.', null),
               ], 'Remove', color: s.bad);
               if (!yes || !context.mounted) return;
               Navigator.of(context).popUntil((r) => r.isFirst);
-              await pc.forget();
+              await pc.forget(gone);
             }, color: s.bad, small: true),
           ]),
           title('LOCK'),
@@ -437,7 +455,7 @@ class _PairingState extends State<Pairing> {
   Talks? _line;
   Json? _peer;
   String? _number, _why;
-  bool _scans = false, _calls = false, _yes = false;
+  bool _scans = false, _calls = false, _yes = false, _again = false;
 
   @override
   void dispose() {
@@ -451,7 +469,7 @@ class _PairingState extends State<Pairing> {
     if (_calls) return;
     _line?.end();
     setState(() {
-      _scans = _yes = false;
+      _scans = _yes = _again = false;
       _calls = true;
       _number = _peer = _why = null;
     });
@@ -464,9 +482,28 @@ class _PairingState extends State<Pairing> {
     }
   }
 
+  /// Both have said yes: the PC lets this phone in.
+  void _done(Json peer) {
+    _line?.end();
+    _line = null;
+    final to = Navigator.of(context);
+    widget.pc.meet(peer);
+    // Over the settings, if it is not the first PC.
+    to.popUntil((r) => r.isFirst);
+  }
+
   void _news(Json v) {
     if (!mounted) return;
     switch (v['t']) {
+      case 'there' when _yes && _peer != null:
+        _done(_peer!);
+      case 'gone' || 'failed' when _yes && _peer != null:
+        // Android cuts the line when another app is in front, for example to tell somebody at the PC the number. It calls
+        // as one that is known, until the PC has said yes too.
+        if (_again) return;
+        _again = true;
+        _line?.end();
+        _line = Line.start({'peer': _peer}, _news);
       case 'number':
         setState(() {
           _number = '${v['number']}';
@@ -474,10 +511,7 @@ class _PairingState extends State<Pairing> {
         });
       case 'heard' when (v['what'] as Json)['t'] == 'paired':
         final peer = _peer;
-        if (peer == null || !_yes) return;
-        _line?.end();
-        _line = null;
-        widget.pc.meet(peer);
+        if (peer != null && _yes) _done(peer);
       case 'failed' || 'gone':
         _line?.end();
         _line = null;
@@ -493,7 +527,7 @@ class _PairingState extends State<Pairing> {
     _line?.end();
     _line = null;
     setState(() {
-      _calls = _yes = false;
+      _calls = _yes = _again = false;
       _number = null;
     });
   }
@@ -507,11 +541,13 @@ class _PairingState extends State<Pairing> {
         Text('Does the PC show the same number?', style: s.head, textAlign: TextAlign.center),
         const SizedBox(height: 20),
         Text(number, style: s.head.copyWith(fontSize: 40, letterSpacing: 4, color: s.strong)),
+        const SizedBox(height: 10),
+        Press('Copy the number', () => Clipboard.setData(ClipboardData(text: number)), small: true),
         const SizedBox(height: 20),
         if (_yes) ...[
           const Busy(size: 22),
           const SizedBox(height: 12),
-          Text('Now say yes on the PC too.', style: s.body),
+          Text('Now say yes on the PC too. You can leave this app meanwhile.', style: s.body),
           const SizedBox(height: 16),
           Press('Cancel', _stop),
         ] else ...[
@@ -539,7 +575,7 @@ class _PairingState extends State<Pairing> {
       inside = Column(children: [
         Text('Add this phone to Claude HUD', style: s.head, textAlign: TextAlign.center),
         const SizedBox(height: 10),
-        Text('On the PC: Settings, Phone. Switch it on there and press "Add a phone". Both have to be in the same network, or in Tailscale.',
+        Text('On the PC: Settings, Phone. Switch it on there and press "Add a phone". Both have to be in the same network or in Tailscale, or the PC uses a relay.',
             style: s.body, textAlign: TextAlign.center),
         const SizedBox(height: 18),
         if (_scans)

@@ -20,7 +20,7 @@ class Side extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: pc.tab,
+    listenable: Listenable.merge([pc.tab, pc.pcs]),
     builder: (context, _) {
       final s = context.skin, t = pc.tab;
       final name = '${t['name'] ?? (pc.key.value == null ? 'Claude HUD' : '')}';
@@ -31,6 +31,7 @@ class Side extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (pc.pcs.value.length > 1) Pcs(pc),
             Text(name, style: s.head, maxLines: 1, overflow: TextOverflow.ellipsis),
             const FadingLine(),
             if (here)
