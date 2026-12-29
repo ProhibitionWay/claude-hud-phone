@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use snow::{Builder, HandshakeState, StatelessTransportState};
 use std::{
     io::{self, Read, Write},
-    net::{IpAddr, Shutdown, TcpListener, TcpStream},
+    net::{IpAddr, Ipv4Addr, Shutdown, TcpListener, TcpStream, UdpSocket},
     sync::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -192,6 +192,36 @@ impl Access {
     }
 }
 
+/// The ways to another app, in the order in which they are tried.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Route {
+    /// The same network, or an address that was given by hand.
+    Near,
+    Tailscale,
+    Relay,
+}
+
+fn of_tailscale(a: Ipv4Addr) -> bool {
+    a.octets()[0] == 100 && (64..128).contains(&a.octets()[1])
+}
+
+impl Route {
+    fn of(address: &str) -> Route {
+        let ip = address.rsplit_once(':').and_then(|a| a.0.parse().ok());
+        match () {
+            () if address.contains('/') => Route::Relay,
+            () if ip.is_some_and(of_tailscale) => Route::Tailscale,
+            () => Route::Near,
+        }
+    }
+
+    /// Whether this device is in Tailscale: then it would call from an address of it. Nothing is sent for this.
+    fn has_tailscale(address: &str) -> bool {
+        let from = UdpSocket::bind("0.0.0.0:0").and_then(|s| s.connect(address).and_then(|()| s.local_addr()));
+        from.is_ok_and(|a| matches!(a.ip(), IpAddr::V4(a) if of_tailscale(a)))
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum News {
     /// It listens now.
@@ -227,6 +257,8 @@ struct Shared {
     used: AtomicBool,
     strangers: AtomicUsize,
     talk: Talk,
+    /// How the last call went, by its ways.
+    tried: Mutex<Vec<(Route, &'static str)>>,
     wake: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -268,6 +300,7 @@ impl Line {
             used: AtomicBool::new(false),
             strangers: AtomicUsize::new(0),
             talk,
+            tried: Mutex::default(),
             wake: Box::new(wake),
         };
         Line { shared: Arc::new(shared), news }
@@ -372,30 +405,51 @@ impl Line {
         thread::spawn(move || {
             while !shared.stopped() {
                 // More than one, with commas between them: at home, on the way, over a relay.
-                let all: Vec<&str> = address.split(',').collect();
-                let time = Duration::from_secs(if all.len() > 1 { 3 } else { 8 });
+                let mut all: Vec<(Route, &str)> = address.split(',').map(|a| (Route::of(a), a)).collect();
+                all.sort_by_key(|a| a.0);
+                let several = all.len() > 1;
+                let tried = |route, how| {
+                    let mut all = shared.tried.lock().unwrap_or_else(PoisonError::into_inner);
+                    all.retain(|t| t.0 != route);
+                    all.push((route, how));
+                };
+                shared.tried.lock().unwrap_or_else(PoisonError::into_inner).clear();
                 let mut why = "Nobody can be reached at the address. The other app has to be open, and its port open in the router.";
-                for one in all {
+                for (route, one) in all {
                     if shared.stopped() {
                         return;
                     }
                     let (at, room) = relay::read(one).map_or((one, None), |(at, room)| (at, Some(room)));
-                    let Some(stream) = relay::connect(at, if room.is_some() { time.max(GREETING) } else { time })
-                    else {
+                    if route == Route::Tailscale && several && !Route::has_tailscale(at) {
+                        tried(route, "not on this device");
+                        continue;
+                    }
+                    let time = match route {
+                        _ if !several => 8,
+                        // Whoever is in the same network answers at once.
+                        Route::Near => 2,
+                        Route::Tailscale => 4,
+                        Route::Relay => 8,
+                    };
+                    let Some(stream) = relay::connect(at, Duration::from_secs(time)) else {
+                        tried(route, "no answer");
                         continue;
                     };
                     if let Some(room) = room
                         && let Err(no) = relay::knock(&stream, &room)
                     {
                         why = no;
+                        tried(route, no);
                         continue;
                     }
                     // At another place somebody else can have the address of home: then the next one is tried.
                     if let Some((_, met)) = greet(&stream, &[(&access, shared.talk)], false) {
+                        tried(route, "");
                         serve(&shared, stream, &access, met, false);
                         why = "";
                         break;
                     }
+                    tried(route, "it does not know this device");
                     why = if again {
                         "The other app does not answer. If the other person has ended this chat, disconnect here too."
                     } else {
@@ -405,9 +459,15 @@ impl Line {
                 if !why.is_empty() && !shared.tell(0, News::Failed(why.into())) || !again {
                     return;
                 }
-                shared.sleep(AGAIN);
+                // One that was there and broke off is called again at once.
+                shared.sleep(if why.is_empty() { Duration::from_millis(500) } else { AGAIN });
             }
         });
+    }
+
+    /// How the last call went on each way it has tried. An empty text: this one worked.
+    pub fn tried(&self) -> Vec<(Route, &'static str)> {
+        self.shared.tried.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// What has happened since the last time.

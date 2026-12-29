@@ -379,7 +379,7 @@ class Settings extends StatelessWidget {
             ),
           title(pc.pcs.value.length > 1 ? 'PCS' : 'PC'),
           pc.pcs.value.length > 1 ? Pcs(pc) : Text(pc.name, style: s.body),
-          Text(there ? 'Connected' : "Can't be reached", style: s.small.copyWith(color: there ? s.good : s.warn)),
+          Text(!there ? "Can't be reached" : pc.way.isEmpty ? 'Connected' : 'Connected: ${pc.way.toLowerCase()}', style: s.small.copyWith(color: there ? s.good : s.warn)),
           const SizedBox(height: 8),
           Wrap(spacing: 6, runSpacing: 6, children: [
             Press('Add another PC', () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Pairing(pc))), small: true),

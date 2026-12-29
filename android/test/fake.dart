@@ -22,6 +22,7 @@ class Fake implements Talks {
   void hear(Json what) => _news({'t': 'heard', 'what': what});
   void there() => _news({'t': 'there'});
   void gone() => _news({'t': 'gone'});
+  void failed(List<String> tried) => _news({'t': 'failed', 'why': '', 'tried': tried});
   void number(String number, Json peer) => _news({'t': 'number', 'number': number, 'peer': peer});
 
   /// Comes together with the answer to `see`.

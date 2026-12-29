@@ -19,6 +19,9 @@ keys. Only after a yes on both sides each keeps the other: the PC with DPAPI, th
 (and switches the phone connection on, with a relay if one is named). The phone shows the number, its owner tells it, and `--phone-number "…"` finishes
 it. The command never says the number itself; one wrong number voids the code; `phones.log` has it all. Code: `afar.rs`.
 
+The phone tries **the same network, Tailscale, then the relay**, in this order (`Route` in `claude-line`; Tailscale is left out if the phone or the PC is not in it),
+and says that the PC can't be reached only when all have failed, with what each said. A line that breaks is called again at once.
+
 A phone can know several PCs and goes from one to the other (side panel, settings); the names are those the PCs tell.
 
 ## The network

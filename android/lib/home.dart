@@ -126,7 +126,9 @@ class Unreached extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              calls ? 'Connecting to the PC…' : "The PC can't be reached. Is it on, and Claude HUD open there?",
+              calls ? 'Connecting to the PC…' : [
+                "The PC can't be reached. Is it on, and Claude HUD open there?", ...pc.tried,
+              ].join('\n'),
               style: s.body.copyWith(color: calls ? s.dim : s.warn, fontSize: 14),
             ),
           ),
@@ -329,10 +331,14 @@ class Conversation extends StatefulWidget {
 class ConversationState extends State<Conversation> {
   final _scroll = ScrollController();
   final _opened = Opened();
+  final _above = GlobalKey(), _below = GlobalKey(), _end = GlobalKey();
   static const _middle = ValueKey('middle');
 
   /// The number of the first item below the middle.
   int _split = 0;
+
+  /// Nothing was there yet: the first that comes belongs above the middle.
+  bool _bare = true;
   int _turn = -1;
   bool _follows = true;
 
@@ -361,7 +367,8 @@ class ConversationState extends State<Conversation> {
   }
 
   void _changed() {
-    if (_turn != pc.talk.turn || pc.talk.items.isEmpty) {
+    if (_turn != pc.talk.turn || _bare) {
+      _bare = pc.talk.items.isEmpty;
       _turn = pc.talk.turn;
       _opened.clear();
       _follows = true;
@@ -435,8 +442,11 @@ class ConversationState extends State<Conversation> {
     if (talk.items.isEmpty && talk.text.isEmpty) return _Welcome(pc);
     return Stack(children: [
       SelectionArea(
-        child: Scrollbar(
+        child: Thumb(
           controller: _scroll,
+          count: units.length,
+          above: above.length,
+          parts: (_above, _below, _end),
           child: NotificationListener<Notification>(
             onNotification: (n) {
               switch (n) {
@@ -459,9 +469,13 @@ class ConversationState extends State<Conversation> {
               slivers: [
                 if (talk.first > 0 || pc.tab['earlier'] == true)
                   const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(14), child: Center(child: Busy()))),
-                SliverList.builder(itemCount: above.length, itemBuilder: (_, n) => unit(above[above.length - 1 - n])),
-                SliverList.builder(key: _middle, itemCount: below.length, itemBuilder: (_, n) => unit(below[n])),
-                SliverToBoxAdapter(child: _live(s)),
+                SliverList.builder(key: _above, itemCount: above.length, itemBuilder: (_, n) => unit(above[above.length - 1 - n])),
+                SliverPadding(
+                  key: _middle,
+                  padding: EdgeInsets.zero,
+                  sliver: SliverList.builder(key: _below, itemCount: below.length, itemBuilder: (_, n) => unit(below[n])),
+                ),
+                SliverToBoxAdapter(child: KeyedSubtree(key: _end, child: _live(s))),
               ],
             ),
           ),
@@ -497,6 +511,119 @@ class ConversationState extends State<Conversation> {
       );
     },
   );
+}
+
+/// Where in the conversation one is. Flutter's own bar goes by the height of all items, which it only guesses until they were
+/// on screen: it jumps with each better guess. This one goes by their numbers: from the first item in sight to the last.
+class Thumb extends StatefulWidget {
+  const Thumb({super.key, required this.controller, required this.count, required this.above, required this.parts, required this.child});
+  final ScrollController controller;
+
+  /// All items, and how many of them are in the list that grows upwards.
+  final int count, above;
+
+  /// The lists above and below the middle, and what comes after them.
+  final (GlobalKey, GlobalKey, GlobalKey) parts;
+  final Widget child;
+
+  @override
+  State<Thumb> createState() => ThumbState();
+}
+
+class ThumbState extends State<Thumb> with SingleTickerProviderStateMixin {
+  late final _shows = AnimationController(vsync: this, duration: const Duration(milliseconds: 250));
+  final _box = GlobalKey();
+  Timer? _hides;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_moved);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_moved);
+    _hides?.cancel();
+    _shows.dispose();
+    super.dispose();
+  }
+
+  void _moved() {
+    if (!widget.controller.hasClients || widget.controller.position.userScrollDirection == ScrollDirection.idle) return;
+    _shows.value = 1;
+    _hides?.cancel();
+    _hides = Timer(const Duration(milliseconds: 700), () => _shows.reverse());
+  }
+
+  /// 0 at the start, 1 at the end. Null: all of it is in sight, or nothing is known. Only after the layout.
+  double? place() {
+    final page = _box.currentContext?.findRenderObject();
+    if (page is! RenderBox || !page.hasSize) return null;
+    final height = page.size.height, all = widget.count + 1;
+    double? top, bottom;
+    void item(RenderBox box, int number) {
+      if (!box.hasSize || box.size.height <= 0) return;
+      final from = box.localToGlobal(Offset.zero, ancestor: page).dy, to = from + box.size.height;
+      if (from <= 0 && to > 0) top = number - from / box.size.height;
+      if (from < height && to >= height) bottom = number + (height - from) / box.size.height;
+      if (number == 0 && from > 0) top = 0;
+      if (number == all - 1 && to < height) bottom = all.toDouble();
+    }
+
+    // What is out of sight has no true place. `visible` is also true for the billionth of a pixel that rounding leaves.
+    bool seen(RenderSliver part) => (part.geometry?.paintExtent ?? 0) > 0.01;
+    void list(GlobalKey key, int Function(int) number) {
+      final list = key.currentContext?.findRenderObject();
+      if (list is! RenderSliverMultiBoxAdaptor || !seen(list)) return;
+      for (var box = list.firstChild; box != null; box = list.childAfter(box)) {
+        item(box, number(list.indexOf(box)));
+      }
+    }
+
+    list(widget.parts.$1, (n) => widget.above - 1 - n);
+    list(widget.parts.$2, (n) => widget.above + n);
+    final end = widget.parts.$3.currentContext?.findRenderObject();
+    final RenderObject? last = end?.parent;
+    if (end is RenderBox && last is RenderSliver && seen(last)) item(end, all - 1);
+    final (from, to) = (top, bottom ?? (top == null ? null : all.toDouble()));
+    if (from == null || to == null) return null;
+    final rest = from + all - to;
+    return rest <= 0 ? null : (from / rest).clamp(0, 1);
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(key: _box, fit: StackFit.expand, children: [
+    widget.child,
+    IgnorePointer(
+      child: RepaintBoundary(
+        child: CustomPaint(painter: _ThumbPainter(this, context.skin.dim, Listenable.merge([widget.controller, _shows]))),
+      ),
+    ),
+  ]);
+}
+
+class _ThumbPainter extends CustomPainter {
+  _ThumbPainter(this.of, this.color, Listenable moves) : super(repaint: moves);
+  final ThumbState of;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shown = of._shows.value;
+    if (shown == 0) return;
+    final place = of.place();
+    if (place == null) return;
+    const wide = 4.0, long = 48.0;
+    final at = Offset(size.width - wide - 2, 2 + place * (size.height - long - 4));
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(at & const Size(wide, long), const Radius.circular(2)),
+      Paint()..color = color.withValues(alpha: 0.7 * shown),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ThumbPainter old) => true;
 }
 
 /// An empty conversation: where we are, and the way to go on.

@@ -100,6 +100,10 @@ class Pc {
 
   final reach = ValueNotifier(Reach.calling);
 
+  /// The way that worked, and after a failure what each of them said.
+  String way = '';
+  List<String> tried = const [];
+
   /// Whether this phone has been added to a PC.
   final paired = ValueNotifier(false);
   final hub = Part(), tab = Part();
@@ -252,12 +256,16 @@ class Pc {
   void _news(Json v) {
     switch (v['t']) {
       case 'there':
+        way = v['way'] as String? ?? '';
         reach.value = Reach.there;
         // The tabs may be others now, if the app on the PC was started again.
         _chosen = false;
       case 'gone':
         _gone();
+        // It calls again by itself, on every way. Only if all of them fail the owner hears of it.
+        reach.value = Reach.calling;
       case 'failed':
+        tried = (v['tried'] as List? ?? const []).cast<String>();
         reach.value = Reach.gone;
       case 'heard':
         _hear(v['what'] as Json);
@@ -331,6 +339,8 @@ class Pc {
   /// Shows this tab, or the page for a new one.
   void see(int? to) {
     final other = to != key.value;
+    // It is on screen already: asking again would only make the page jump.
+    if (!other && _seen && reach.value == Reach.there) return;
     key.value = to;
     _seen = false;
     problem.value = null;

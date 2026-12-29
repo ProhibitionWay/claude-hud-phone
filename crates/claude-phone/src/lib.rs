@@ -3,7 +3,7 @@
 
 mod picture;
 
-use claude_line::{Invitation, Line, News, PHONE, Peer};
+use claude_line::{Invitation, Line, News, PHONE, Peer, Route};
 use serde_json::{Value, json};
 use std::{
     ffi::{CStr, CString, c_char},
@@ -14,6 +14,14 @@ pub struct Call {
     line: Line,
     /// While it is being paired: what is known of the peer so far.
     pairs: Option<(Invitation, [u8; 32])>,
+}
+
+fn name(way: Route) -> &'static str {
+    match way {
+        Route::Near => "Same network",
+        Route::Tailscale => "Tailscale",
+        Route::Relay => "Server",
+    }
 }
 
 impl Call {
@@ -31,9 +39,16 @@ impl Call {
     pub fn news(&self) -> Option<Value> {
         Some(match self.line.news()? {
             News::Listens => return self.news(),
-            News::There => json!({"t": "there"}),
+            News::There => {
+                let way = self.line.tried().into_iter().find(|t| t.1.is_empty());
+                json!({"t": "there", "way": way.map(|w| name(w.0))})
+            }
             News::Gone => json!({"t": "gone"}),
-            News::Failed(why) => json!({"t": "failed", "why": why}),
+            News::Failed(why) => {
+                let tried: Vec<_> =
+                    self.line.tried().iter().map(|(way, how)| format!("{}: {how}", name(*way))).collect();
+                json!({"t": "failed", "why": why, "tried": tried})
+            }
             News::Heard(v) => json!({"t": "heard", "what": v}),
             News::Number { number, theirs, secret } => {
                 let (invitation, own) = self.pairs.as_ref()?;
