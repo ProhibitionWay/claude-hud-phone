@@ -20,7 +20,7 @@ class Side extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([pc.tab, pc.pcs, pc.reach]),
+    listenable: Listenable.merge([pc.tab, pc.pcs, pc.reach, pc.chatsShut]),
     builder: (context, _) {
       final s = context.skin, t = pc.tab;
       final name = '${t['name'] ?? (pc.key.value == null ? 'Claude HUD' : '')}';
@@ -108,9 +108,9 @@ class Side extends StatelessWidget {
       ],
       if (t['todos'] != null) SliverToBoxAdapter(child: Todos(pc, leave: leave)),
       SliverToBoxAdapter(
-        child: Padding(padding: const EdgeInsets.only(top: 6), child: Text('CHATS', style: s.small.copyWith(color: s.accent))),
+        child: _head(s, 'CHATS', !pc.chatsShut.value, () => pc.shutChats(!pc.chatsShut.value), color: s.accent),
       ),
-      SliverList.builder(
+      if (!pc.chatsShut.value) SliverList.builder(
         itemCount: saved.length,
         itemBuilder: (context, n) {
           final c = saved[n];
@@ -149,6 +149,20 @@ class Side extends StatelessWidget {
       );
 }
 
+/// A title that a tap opens and closes.
+Widget _head(Skin s, String text, bool open, VoidCallback tap, {Color? color, Widget? after}) => InkWell(
+  onTap: tap,
+  child: ConstrainedBox(
+    // High enough for a finger.
+    constraints: const BoxConstraints(minHeight: 48),
+    child: Row(children: [
+      Icon(open ? Icons.arrow_drop_down : Icons.arrow_right, size: 20, color: s.dim),
+      Expanded(child: Text(text, style: s.body.copyWith(fontSize: 14, color: color), maxLines: 2, overflow: TextOverflow.ellipsis)),
+      ?after,
+    ]),
+  ),
+);
+
 /// What the project has open. "Do" and "Tidy" send it to Claude once it is idle.
 class Todos extends StatefulWidget {
   const Todos(this.pc, {super.key, required this.leave});
@@ -184,22 +198,11 @@ class _TodosState extends State<Todos> {
     final s = context.skin, t = pc.tab;
     final groups = t.list('todos'), made = t['todos_made'] == true, works = t['todos_works'] == true;
     final all = groups.fold(0, (n, g) => n + (g['items'] as List).length);
-    Widget head(String text, bool open, VoidCallback tap, {Color? color, Widget? after}) => InkWell(
-      onTap: tap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(children: [
-          Icon(open ? Icons.arrow_drop_down : Icons.arrow_right, size: 20, color: s.dim),
-          Expanded(child: Text(text, style: s.body.copyWith(fontSize: 14, color: color), maxLines: 2, overflow: TextOverflow.ellipsis)),
-          ?after,
-        ]),
-      ),
-    );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      head(made ? 'TODO  ·  $all' : 'TODO', !Todos._shut, () => setState(() => Todos._shut = !Todos._shut), color: s.accent),
+      _head(s, made ? 'TODO  ·  $all' : 'TODO', !Todos._shut, () => setState(() => Todos._shut = !Todos._shut), color: s.accent),
       if (!Todos._shut) ...[
         for (final g in groups) ...[
-          head('${g['name']} (${(g['items'] as List).length})', Todos._open.contains(g['name']), () {
+          _head(s, '${g['name']} (${(g['items'] as List).length})', Todos._open.contains(g['name']), () {
             setState(() => Todos._open.contains(g['name']) ? Todos._open.remove(g['name']) : Todos._open.add('${g['name']}'));
           }, after: Todos._open.contains(g['name']) && (g['items'] as List).length > 1 ? _buttons({'group': g['name']}) : null),
           if (Todos._open.contains(g['name']))

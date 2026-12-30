@@ -138,6 +138,9 @@ class Pc {
   /// The look the owner has chosen here. Null: that of the PC.
   Look? ownLook;
 
+  /// The chats in the side panel are folded away.
+  final chatsShut = ValueNotifier(false);
+
   /// All the PCs this phone was added to, in the order they were added, and the one that is used now.
   final pcs = ValueNotifier<List<Known>>(const []);
   Known? now;
@@ -164,6 +167,7 @@ class Pc {
     ownLook = Look.read(await store.read('look'));
     look.value = ownLook ?? Look.read(await store.read('pc_look')) ?? Look.jarvis;
     flatJarvis.value = await store.read('jarvis') == 'flat';
+    chatsShut.value = await store.read('chats') == 'shut';
     lock.value = await store.read('lock') != 'off';
     stay.value = switch (await store.read('stay')) { 'on' => true, 'off' => false, _ => null };
     _last = await store.read('tab');
@@ -194,6 +198,11 @@ class Pc {
   void flatWith(bool on) {
     flatJarvis.value = on;
     store.write('jarvis', on ? 'flat' : null);
+  }
+
+  void shutChats(bool on) {
+    chatsShut.value = on;
+    store.write('chats', on ? 'shut' : null);
   }
 
   void lockWith(bool on) {
