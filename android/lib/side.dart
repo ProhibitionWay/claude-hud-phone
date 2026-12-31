@@ -5,10 +5,12 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'items.dart';
 import 'look.dart';
 import 'pages.dart';
 import 'parts.dart';
 import 'pc.dart';
+import 'update.dart';
 
 class Side extends StatelessWidget {
   const Side(this.pc, {super.key, required this.leave, required this.commands});
@@ -32,7 +34,10 @@ class Side extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (pc.pcs.value.length > 1) Pcs(pc),
-            Text(name, style: s.head, maxLines: 1, overflow: TextOverflow.ellipsis),
+            Row(children: [
+              Expanded(child: Text(name, style: s.head, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              LookForUpdates(pc.updates),
+            ]),
             const FadingLine(),
             if (here)
               Row(children: [
@@ -64,6 +69,8 @@ class Side extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(child: Press('Commands', here ? commands : null, about: 'Every command of Claude, by a tap')),
             ]),
+            const SizedBox(height: 6),
+            Press('Pictures and sounds', here ? () => _go(context, Gallery(pc)) : null, about: 'All that this conversation has'),
             // A PC before v0.89.0 has no such page.
             if (t['settings'] == true) ...[
               const SizedBox(height: 6),
@@ -147,6 +154,29 @@ class Side extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// As the button with the two arrows at the top of the app on the PC.
+class LookForUpdates extends StatelessWidget {
+  const LookForUpdates(this.updates, {super.key});
+  final Updates updates;
+
+  Future<void> _look(BuildContext context) async {
+    final came = await updates.lookAndGet();
+    if (came != null && context.mounted) tell(context, came);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([updates.busy, updates.found]),
+    builder: (context, _) => updates.busy.value
+        ? const Padding(padding: EdgeInsets.all(17), child: Busy())
+        : IconButton(
+            tooltip: 'Check for updates',
+            icon: Icon(Icons.sync, color: updates.found.value == null ? context.skin.dim : context.skin.good),
+            onPressed: () => _look(context),
+          ),
+  );
 }
 
 /// A title that a tap opens and closes.

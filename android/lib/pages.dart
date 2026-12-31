@@ -13,6 +13,7 @@ import 'line.dart';
 import 'look.dart';
 import 'parts.dart';
 import 'pc.dart';
+import 'update.dart';
 
 /// A field with the box of the look around it.
 class Entry extends StatelessWidget {
@@ -356,7 +357,7 @@ class Settings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([pc.look, pc.lock, pc.stay, pc.reach, pc.hub, pc.pcs, flatJarvis]),
+    listenable: Listenable.merge([pc.look, pc.lock, pc.stay, pc.reach, pc.hub, pc.pcs, flatJarvis, pc.updates.on, pc.updates.every, pc.updates.found, pc.updates.says, pc.updates.busy]),
     builder: (context, _) {
       final s = context.skin;
       final there = pc.reach.value == Reach.there;
@@ -429,7 +430,28 @@ class Settings extends StatelessWidget {
               'Swiping the app away ends it.', style: s.small),
           title('VERSION'),
           Text('Claude HUD on the PC: ${pc.hub['version'] ?? '–'}', style: s.body),
-          Text('This app: ${const String.fromEnvironment('VERSION', defaultValue: 'test')}', style: s.body),
+          Text('This app: ${pc.updates.version}', style: s.body),
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            Press('Look for updates', () => pc.updates.lookWith(true), on: pc.updates.on.value, small: true),
+            Press('Off', () => pc.updates.lookWith(false), on: !pc.updates.on.value, small: true),
+          ]),
+          const SizedBox(height: 6),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final n in Updates.often)
+              Press(n == 0 ? 'Only when the app starts' : n == 60 ? 'Every hour' : '$n minutes',
+                  pc.updates.on.value ? () => pc.updates.lookEvery(n) : null, on: pc.updates.every.value == n, small: true),
+          ]),
+          const SizedBox(height: 6),
+          Text('While the app is in front, it asks GitHub this often whether a newer one is out. Nothing is installed without your tap, and only '
+              'after Claude on the PC has read what changed.', style: s.small),
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            Press('Check now', () => pc.updates.look(asked: true), small: true),
+            if (pc.updates.found.value != null)
+              Press('Get ${pc.updates.found.value!.version} now!', pc.updates.busy.value ? null : pc.updates.install, small: true),
+          ]),
+          if (pc.updates.says.value != null) Text(pc.updates.says.value!, style: s.small),
         ]),
       );
     },

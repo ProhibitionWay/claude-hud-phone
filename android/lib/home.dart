@@ -6,6 +6,7 @@ import 'dart:math';
 
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'around.dart';
 import 'field.dart';
@@ -16,6 +17,7 @@ import 'pages.dart';
 import 'parts.dart';
 import 'pc.dart';
 import 'side.dart';
+import 'update.dart';
 
 class Home extends StatefulWidget {
   const Home(this.pc, {super.key});
@@ -30,6 +32,9 @@ class _HomeState extends State<Home> {
   final _talk = GlobalKey<ConversationState>();
   final _bars = ValueNotifier(false);
 
+  /// Holds the focus of the question card, see [Passing].
+  final _question = FocusNode(debugLabel: 'question');
+
   /// A panel is open at the side. Flutter does not tell Android by itself that "back" is for it.
   final _panel = ValueNotifier(false);
 
@@ -39,6 +44,7 @@ class _HomeState extends State<Home> {
   void dispose() {
     _panel.dispose();
     _bars.dispose();
+    _question.dispose();
     super.dispose();
   }
 
@@ -53,6 +59,8 @@ class _HomeState extends State<Home> {
     final s = context.skin;
     final size = MediaQuery.sizeOf(context);
     final wide = size.width >= 840;
+    // Asked here: the Scaffold takes it away from what is inside it.
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
     Widget side() => Side(pc, leave: _shut, commands: () {
       _page.currentState?.closeDrawer();
       _page.currentState?.openEndDrawer();
@@ -81,18 +89,28 @@ class _HomeState extends State<Home> {
                 child: Column(children: [
                   Tabs(pc, menu: wide ? null : () => _page.currentState?.openDrawer()),
                   Unreached(pc),
+                  Newer(pc.updates),
                   Expanded(
                     child: Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 900),
                         child: pc.key.value == null
                             ? NewTab(pc, key: const ValueKey('new'))
-                            : Column(children: [
-                                Expanded(child: Conversation(pc, key: _talk)),
-                                Passing(pc),
-                                Gauges(pc, _bars),
-                                Field(pc, sent: () => _talk.currentState?.toEnd()),
-                              ]),
+                            // While a question is written to, the keyboard takes half the screen: the card gets the rest.
+                            : LayoutBuilder(
+                                builder: (context, room) => ListenableBuilder(
+                                  listenable: FocusManager.instance,
+                                  builder: (context, _) {
+                                    final answering = keyboard && _question.hasFocus;
+                                    return Column(children: [
+                                      Expanded(child: Conversation(pc, key: _talk)),
+                                      Passing(pc, question: _question, most: answering ? room.maxHeight : null),
+                                      Offstage(offstage: answering, child: Gauges(pc, _bars)),
+                                      Offstage(offstage: answering, child: Field(pc, sent: () => _talk.currentState?.toEnd())),
+                                    ]);
+                                  },
+                                ),
+                              ),
                       ),
                     ),
                   ),
@@ -133,6 +151,48 @@ class Unreached extends StatelessWidget {
             ),
           ),
           if (!calls) Press('Try again', pc.call, small: true),
+        ]),
+      );
+    },
+  );
+}
+
+/// A newer version of this app is there.
+class Newer extends StatelessWidget {
+  const Newer(this.updates, {super.key});
+  final Updates updates;
+
+  Future<void> _more(BuildContext context, Release newer) async {
+    final what = await choose<String>(context, 'Version ${newer.version}', const [
+      ('new', 'What is new (GitHub)', 'Opens its page in the browser'),
+      ('hide', 'Hide until the next one', ''),
+    ], null);
+    if (what == 'new') await launchUrl(newer.page, mode: LaunchMode.externalApplication);
+    if (what == 'hide') updates.hide();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([updates.found, updates.says, updates.busy]),
+    builder: (context, _) {
+      final s = context.skin, newer = updates.found.value;
+      if (newer == null) return const SizedBox();
+      return Container(
+        color: s.card,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(children: [
+          Expanded(
+            child: Text(updates.says.value ?? 'Version ${newer.version} of this app is out',
+                style: s.body.copyWith(fontSize: 14), maxLines: 6, overflow: TextOverflow.ellipsis),
+          ),
+          const SizedBox(width: 8),
+          if (updates.busy.value)
+            const Busy()
+          else ...[
+            Press('Get it now!', updates.install, small: true, about: 'Claude on the PC reads what changed, then Android asks you'),
+            const SizedBox(width: 6),
+            Press('', () => _more(context, newer), icon: Icons.more_vert, small: true, about: 'What is new, or hide it'),
+          ],
         ]),
       );
     },

@@ -14,8 +14,14 @@ import 'pc.dart';
 
 /// Comes and goes with the work, and never takes more than its part of the screen.
 class Passing extends StatelessWidget {
-  const Passing(this.pc, {super.key});
+  const Passing(this.pc, {super.key, this.question, this.most});
   final Pc pc;
+
+  /// Has the focus while something is written on a question card.
+  final FocusNode? question;
+
+  /// More than its usual part of the screen, while that is so.
+  final double? most;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -24,17 +30,24 @@ class Passing extends StatelessWidget {
       final t = pc.tab;
       final ask = t['ask'] as Json?, rewind = t['rewind'] as Json?;
       final all = [
-        if (ask != null) Asked(key: ValueKey(ask['id']), pc: pc, ask: ask, more: (t['asks'] as int? ?? 1) - 1),
+        if (ask != null)
+          Focus(
+            focusNode: question,
+            canRequestFocus: false,
+            skipTraversal: true,
+            child: Asked(key: ValueKey(ask['id']), pc: pc, ask: ask, more: (t['asks'] as int? ?? 1) - 1),
+          ),
         if (rewind != null) Rewind(pc, rewind),
         for (final task in t.list('tasks')) _task(context, task),
-        if (t.list2('questions').isNotEmpty) _later(context, t.list2('questions')),
+        if (t.list2('questions').isNotEmpty || (t['answered'] as List? ?? const []).isNotEmpty)
+          _later(context, t.list2('questions')),
         for (final m in t.list('waiting')) _waiting(context, m),
         for (final m in t.list('timed')) _timed(context, m),
         if (t['busy'] == true) Status(pc),
       ];
       if (all.isEmpty) return const SizedBox();
       return ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.55),
+        constraints: BoxConstraints(maxHeight: most ?? MediaQuery.sizeOf(context).height * 0.55),
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -74,24 +87,24 @@ class Passing extends StatelessWidget {
   /// What Claude wants to ask when there is time.
   Widget _later(BuildContext context, List<String> all) {
     final waits = pc.tab['ask_idle'] == true;
+    final given = (pc.tab['answered'] as List? ?? const []).length;
+    final line = [
+      if (all.isNotEmpty) all.length == 1 ? '1 question for later' : '${all.length} questions for later',
+      if (given > 0) '$given answered, waiting for Claude',
+    ].join(', ');
+    void open() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Later(pc)));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      GestureDetector(
-        onTap: () => showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: Text('Questions for later', style: context.skin.head),
-            content: SingleChildScrollView(child: Markdown(all.map((q) => '- $q').join('\n'))),
-          ),
-        ),
-        child: _line(context, all.length == 1 ? '1 question for later' : '${all.length} questions for later'),
-      ),
-      const SizedBox(height: 4),
-      Wrap(spacing: 6, runSpacing: 6, children: [
-        Press('Ask me now', pc.tab['ask'] == null ? () => attempt(context, () => pc.ask('ask_me')) : null,
-            color: context.skin.accent, small: true, about: 'Claude asks them together'),
-        Press('Ask me when idle', () => attempt(context, () => pc.ask('ask_idle', {'on': !waits})),
-            on: waits, color: context.skin.accent, small: true, about: 'Claude asks them once it has finished everything'),
-      ]),
+      GestureDetector(onTap: open, child: _line(context, line)),
+      if (all.isNotEmpty) ...[
+        const SizedBox(height: 4),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          Press('Answer now', open, color: context.skin.accent, small: true, about: 'Answer before Claude asks'),
+          Press('Ask me now', pc.tab['ask'] == null ? () => attempt(context, () => pc.ask('ask_me')) : null,
+              color: context.skin.accent, small: true, about: 'Claude asks them together'),
+          Press('Ask me when idle', () => attempt(context, () => pc.ask('ask_idle', {'on': !waits})),
+              on: waits, color: context.skin.accent, small: true, about: 'Claude asks them once it has finished everything'),
+        ]),
+      ],
     ]);
   }
 
@@ -179,6 +192,21 @@ class _StatusState extends State<Status> {
 }
 
 /// Claude asks for something. All of it is in sight, and yes means only this once.
+/// What was picked and written for a question, kept while another tab is looked at.
+class _Draft {
+  _Draft(int questions)
+      : picks = [for (var n = 0; n < questions; n++) <int>{}],
+        other = [for (var n = 0; n < questions; n++) TextEditingController()];
+
+  /// By the PC line, then by the id of the question.
+  static final kept = Expando<Map<Object?, _Draft>>();
+
+  final reason = TextEditingController();
+  final List<Set<int>> picks;
+  final List<TextEditingController> other;
+  bool hidden = false;
+}
+
 class Asked extends StatefulWidget {
   const Asked({super.key, required this.pc, required this.ask, required this.more});
   final Pc pc;
@@ -190,24 +218,31 @@ class Asked extends StatefulWidget {
 }
 
 class _AskedState extends State<Asked> {
-  final _reason = TextEditingController();
   late final List<Json> _questions = (widget.ask['questions'] as List? ?? const []).cast<Json>();
-  late final _picks = [for (final _ in _questions) <int>{}];
-  late final _other = [for (final _ in _questions) TextEditingController()];
+  late final Map<Object?, _Draft> _kept = _Draft.kept[widget.pc] ??= {};
+  late final _draft = _kept[widget.ask['id']] ??= _Draft(_questions.length);
+  TextEditingController get _reason => _draft.reason;
+  List<Set<int>> get _picks => _draft.picks;
+  List<TextEditingController> get _other => _draft.other;
   bool _sends = false;
 
-  @override
-  void dispose() {
-    _reason.dispose();
-    for (final o in _other) {
-      o.dispose();
-    }
-    super.dispose();
+  /// Claude has not asked it yet.
+  bool get _ahead => '${widget.ask['id']}'.startsWith('later:');
+
+  /// Out of the way, so that the conversation can be read. What was picked and written stays.
+  bool get _hidden => _draft.hidden;
+
+  void _hide(bool yes) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _draft.hidden = yes);
   }
 
   Future<void> _answer(String value, [Json more = const {}]) async {
     setState(() => _sends = true);
-    await attempt(context, () => widget.pc.ask('answer', {'id': widget.ask['id'], 'value': value, ...more}));
+    await attempt(context, () async {
+      await widget.pc.ask('answer', {'id': widget.ask['id'], 'value': value, ...more});
+      _kept.remove(widget.ask['id']);
+    });
     if (mounted) setState(() => _sends = false);
   }
 
@@ -224,6 +259,16 @@ class _AskedState extends State<Asked> {
     final s = context.skin, ask = widget.ask;
     final title = s.head.copyWith(color: s.warn, fontSize: s.size + 1.5);
     final about = ask['about'] as String?;
+    if (_hidden) {
+      return Box(
+        line: s.warn,
+        child: Row(children: [
+          Expanded(child: Text('Claude waits for your answer', style: s.body.copyWith(color: s.warn))),
+          const SizedBox(width: 8),
+          Press('Show', () => _hide(false), small: true),
+        ]),
+      );
+    }
     final inside = switch (ask['kind']) {
       'questions' => _asks(s, title),
       'form' => [
@@ -249,6 +294,11 @@ class _AskedState extends State<Asked> {
     return Box(
       line: s.warn,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (!_ahead)
+          Align(
+            alignment: Alignment.centerRight,
+            child: Press('Hide', () => _hide(true), small: true, about: 'Hide the question to read the conversation'),
+          ),
         ...inside,
         if (widget.more > 0)
           Padding(
@@ -321,8 +371,10 @@ class _AskedState extends State<Asked> {
             color: s.good,
           ),
         ),
-        const SizedBox(width: 10),
-        Press("Don't answer", _sends ? null : () => _answer('no'), color: s.bad),
+        if (!_ahead) ...[
+          const SizedBox(width: 10),
+          Press("Don't answer", _sends ? null : () => _answer('no'), color: s.bad),
+        ],
       ]),
     ];
   }
@@ -361,6 +413,34 @@ class _AskedState extends State<Asked> {
       ),
     );
   }
+}
+
+/// The questions for later, to be answered before Claude asks them.
+class Later extends StatelessWidget {
+  const Later(this.pc, {super.key});
+  final Pc pc;
+
+  @override
+  Widget build(BuildContext context) => Over(
+    title: 'Questions for later',
+    child: ListenableBuilder(
+      listenable: pc.tab,
+      builder: (context, _) {
+        final s = context.skin, asks = pc.tab.list('later');
+        final given = (pc.tab['answered'] as List? ?? const []).cast<List<dynamic>>();
+        return ListView(padding: const EdgeInsets.all(10), children: [
+          for (final a in asks)
+            Padding(
+              key: ValueKey(a['id']),
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Asked(pc: pc, ask: a, more: 0),
+            ),
+          for (final g in given) Text('${g[0]}\nYour answer: ${g[1]}', style: s.small),
+          if (asks.isEmpty && given.isEmpty) Text('None waits', style: s.small),
+        ]);
+      },
+    ),
+  );
 }
 
 /// Go back to before a message.

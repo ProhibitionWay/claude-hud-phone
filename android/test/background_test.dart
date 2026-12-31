@@ -45,6 +45,19 @@ void main() {
     await t.pump(const Duration(minutes: 3));
   }
 
+  testWidgets('leaving the app lets go of the message field, so no room stays for a keyboard', (t) async {
+    final pc = await app(t);
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.byType(TextField).first);
+    await t.pump(const Duration(seconds: 1));
+    expect(t.testTextInput.isVisible, isTrue);
+    go(t, [AppLifecycleState.inactive]);
+    await t.pump(const Duration(seconds: 1));
+    expect(t.testTextInput.isVisible, isFalse);
+    go(t, [AppLifecycleState.resumed]);
+    await end(t, pc);
+  });
+
   testWidgets('in the background the line stays, and a question is told once', (t) async {
     final pc = await app(t);
     expect((pc.stay.value, await pc.store.read('stay')), (true, 'on'), reason: 'asked at the first connection');

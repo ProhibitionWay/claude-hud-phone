@@ -26,6 +26,12 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         Notices.prepare(this)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "claude_hud/update").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "install" -> Updates.install(this, call.argument<String>("file")!!, call.argument<String>("sha256")!!, result)
+                else -> result.notImplemented()
+            }
+        }
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "claude_hud/background")
         this.channel = channel
         channel.setMethodCallHandler { call, result ->
@@ -57,6 +63,12 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Back from another app the room kept for the keyboard can be an old figure: Android tells it again.
+        if (hasFocus) window.decorView.requestApplyInsets()
     }
 
     private fun tabOf(intent: Intent?): Int? = intent?.getIntExtra(Notices.TAB, -1)?.takeIf { it >= 0 }
