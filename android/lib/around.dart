@@ -161,7 +161,12 @@ class Passing extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _line(context, '${m['text']}', problem == null ? '${m['when']}' : 'Not sent: $problem', context.skin.text),
       const SizedBox(height: 4),
-      Wrap(spacing: 6, children: [
+      Wrap(spacing: 6, runSpacing: 4, children: [
+        // Only those that wait for Claude to be idle, and only where there is another to change places with.
+        if (m['up'] == true || m['down'] == true) ...[
+          Press('▲', m['up'] == true ? () => does('timed_up') : null, small: true, about: 'Goes out earlier'),
+          Press('▼', m['down'] == true ? () => does('timed_down') : null, small: true, about: 'Goes out later'),
+        ],
         Press('Send now', () => does('timed_now'), small: true, about: 'Does not wait for the time'),
         Press('Delete', () => does('timed_drop'), small: true, about: 'It is not sent'),
       ]),

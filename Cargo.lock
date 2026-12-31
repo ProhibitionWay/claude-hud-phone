@@ -180,7 +180,7 @@ dependencies = [
 
 [[package]]
 name = "claude-line"
-version = "0.97.2"
+version = "0.97.4"
 dependencies = [
  "getrandom 0.4.4",
  "serde_json",
@@ -190,7 +190,7 @@ dependencies = [
 
 [[package]]
 name = "claude-looks"
-version = "0.97.2"
+version = "0.97.4"
 dependencies = [
  "egui",
  "png",
@@ -199,7 +199,7 @@ dependencies = [
 
 [[package]]
 name = "claude-phone"
-version = "0.97.2"
+version = "0.97.4"
 dependencies = [
  "claude-line",
  "claude-looks",
