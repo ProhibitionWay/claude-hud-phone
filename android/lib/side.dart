@@ -29,60 +29,73 @@ class Side extends StatelessWidget {
       final here = pc.key.value != null, reach = pc.reach.value;
       final queue = t['queue'] as Json? ?? const {};
       final waits = [...(queue['at_work'] as List? ?? const []), ...(queue['waiting'] as List? ?? const [])];
+      final changes = Press('Changes', here ? () => _go(context, Changes(pc)) : null, about: 'All changed files since the last commit');
+      final command = Press('Commands', here ? commands : null, about: 'Every command of Claude, by a tap');
+      // A PC before v0.89.0 has no such page.
+      final project = t['settings'] == true;
+      Widget both(Widget a, Widget b) => Row(children: [Expanded(child: a), const SizedBox(width: 6), Expanded(child: b)]);
+      final settings = Press('Settings', () => _go(context, Settings(pc)), small: true);
+      final version = Text('Claude HUD ${pc.hub['version'] ?? ''}', style: s.small);
+      final mood = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        // What the PC said last is old by then.
+        if (reach != Reach.there)
+          Text(reach == Reach.calling ? 'Connecting' : 'Not connected', style: s.body.copyWith(color: s.dim))
+        else
+          Text('${t['mood_name'] ?? 'Ready'}', style: s.body.copyWith(color: s.tone('${t['mood_tone'] ?? 'accent'}'))),
+        if (reach == Reach.there && '${t['more'] ?? ''}'.isNotEmpty) Text('${t['more']}', style: s.small),
+      ]);
       return SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (pc.pcs.value.length > 1) Pcs(pc),
-            Row(children: [
-              Expanded(child: Text(name, style: s.head, maxLines: 1, overflow: TextOverflow.ellipsis)),
-              LookForUpdates(pc.updates),
-            ]),
-            const FadingLine(),
-            if (here)
+          child: LayoutBuilder(builder: (context, room) {
+            // On a short screen, as an unfolded phone, what stands below the lists takes less, so that they can be read.
+            final low = room.maxHeight < 760;
+            final figure = Figure(mood: reach == Reach.there ? '${t['mood'] ?? 'Idle'}' : 'Offline', size: low ? 44 : 104);
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (pc.pcs.value.length > 1) Pcs(pc),
               Row(children: [
-                Expanded(child: Press('New chat', () => _do(context, () => pc.ask('new_chat')), icon: Icons.add, small: true)),
-                const SizedBox(width: 6),
-                Expanded(child: Press('Search', () => _go(context, Search(pc)), icon: Icons.search, small: true)),
+                Expanded(child: Text(name, style: s.head, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                LookForUpdates(pc.updates),
               ]),
-            const SizedBox(height: 4),
-            Expanded(child: here ? _lists(context, s) : const SizedBox()),
-            if (pc.hub.list('news').any((n) => (n['number'] as int) > pc.newsSeen.value)) News(pc),
-            if (waits.isNotEmpty) Queue(pc),
-            Divider(height: 12, color: s.line),
-            Row(children: [
-              Figure(mood: reach == Reach.there ? '${t['mood'] ?? 'Idle'}' : 'Offline', size: 104),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  // What the PC said last is old by then.
-                  if (reach != Reach.there)
-                    Text(reach == Reach.calling ? 'Connecting' : 'Not connected', style: s.body.copyWith(color: s.dim))
-                  else
-                    Text('${t['mood_name'] ?? 'Ready'}', style: s.body.copyWith(color: s.tone('${t['mood_tone'] ?? 'accent'}'))),
-                  if (reach == Reach.there && '${t['more'] ?? ''}'.isNotEmpty) Text('${t['more']}', style: s.small),
-                ]),
-              ),
-            ]),
-            Divider(height: 12, color: s.line),
-            Row(children: [
-              Expanded(child: Press('Changes', here ? () => _go(context, Changes(pc)) : null, about: 'All changed files since the last commit')),
-              const SizedBox(width: 6),
-              Expanded(child: Press('Commands', here ? commands : null, about: 'Every command of Claude, by a tap')),
-            ]),
-            const SizedBox(height: 6),
-            Press('Pictures and sounds', here ? () => _go(context, Gallery(pc)) : null, about: 'All that this conversation has'),
-            // A PC before v0.89.0 has no such page.
-            if (t['settings'] == true) ...[
+              const FadingLine(),
+              if (here)
+                both(
+                  Press('New chat', () => _do(context, () => pc.ask('new_chat')), icon: Icons.add, small: true),
+                  Press('Search', () => _go(context, Search(pc)), icon: Icons.search, small: true),
+                ),
+              const SizedBox(height: 4),
+              Expanded(child: here ? _lists(context, s) : const SizedBox()),
+              if (pc.hub.list('news').any((n) => (n['number'] as int) > pc.newsSeen.value)) News(pc),
+              if (waits.isNotEmpty) Queue(pc, most: low ? 90 : 170),
+              Divider(height: 12, color: s.line),
+              Row(children: [
+                figure,
+                const SizedBox(width: 12),
+                Expanded(child: low ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [mood, version]) : mood),
+                if (low) settings,
+              ]),
+              Divider(height: 12, color: s.line),
+              both(changes, command),
               const SizedBox(height: 6),
-              Press('Project settings', here ? () => _go(context, ProjectSettings(pc)) : null, about: 'Assets, name, context limit, checks and skills'),
-            ],
-            const SizedBox(height: 6),
-            Row(children: [
-              Expanded(child: Text('Claude HUD ${pc.hub['version'] ?? ''}', style: s.small)),
-              Press('Settings', () => _go(context, Settings(pc)), small: true),
-            ]),
-          ]),
+              if (low)
+                Row(children: [
+                  Expanded(child: Press('Pictures', here ? () => _go(context, Gallery(pc)) : null, about: 'Pictures and sounds: all that this conversation has')),
+                  if (project) ...[
+                    const SizedBox(width: 6),
+                    Expanded(child: Press('Project settings', here ? () => _go(context, ProjectSettings(pc)) : null, about: 'Assets, name, context limit, checks and skills')),
+                  ],
+                ])
+              else ...[
+                Press('Pictures and sounds', here ? () => _go(context, Gallery(pc)) : null, about: 'All that this conversation has'),
+                if (project) ...[
+                  const SizedBox(height: 6),
+                  Press('Project settings', here ? () => _go(context, ProjectSettings(pc)) : null, about: 'Assets, name, context limit, checks and skills'),
+                ],
+                const SizedBox(height: 6),
+                Row(children: [Expanded(child: version), settings]),
+              ],
+            ]);
+          }),
         ),
       );
     },
@@ -347,8 +360,9 @@ class News extends StatelessWidget {
 
 /// Which projects test or build on the PC, and which wait for it.
 class Queue extends StatefulWidget {
-  const Queue(this.pc, {super.key});
+  const Queue(this.pc, {super.key, this.most = 170});
   final Pc pc;
+  final double most;
 
   @override
   State<Queue> createState() => _QueueState();
@@ -394,7 +408,7 @@ class _QueueState extends State<Queue> {
       ]),
     );
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 170),
+      constraints: BoxConstraints(maxHeight: widget.most),
       child: SingleChildScrollView(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Divider(height: 10, color: s.line),
