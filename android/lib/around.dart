@@ -23,11 +23,18 @@ class Passing extends StatelessWidget {
   /// More than its usual part of the screen, while that is so.
   final double? most;
 
+  /// Whether the list of queued messages is open, by the PC line.
+  static final _queue = Expando<ValueNotifier<bool>>();
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: pc.tab,
+    listenable: Listenable.merge([pc.tab, _queue[pc] ??= ValueNotifier(false)]),
     builder: (context, _) {
       final t = pc.tab;
+      final open = _queue[pc]!;
+      final waiting = t.list('waiting'), timed = t.list('timed');
+      // Several would cover the conversation: one line stands for them until it is tapped.
+      final many = waiting.length + timed.length > 1;
       final ask = t['ask'] as Json?, rewind = t['rewind'] as Json?;
       final all = [
         if (ask != null)
@@ -41,8 +48,11 @@ class Passing extends StatelessWidget {
         for (final task in t.list('tasks')) _task(context, task),
         if (t.list2('questions').isNotEmpty || (t['answered'] as List? ?? const []).isNotEmpty)
           _later(context, t.list2('questions')),
-        for (final m in t.list('waiting')) _waiting(context, m),
-        for (final m in t.list('timed')) _timed(context, m),
+        if (many) _queued(context, open, waiting.length + timed.length, timed.where((m) => m['problem'] != null).length),
+        if (!many || open.value) ...[
+          for (final m in waiting) _waiting(context, m),
+          for (final m in timed) _timed(context, m),
+        ],
         if (t['busy'] == true) Status(pc),
       ];
       if (all.isEmpty) return const SizedBox();
@@ -104,6 +114,29 @@ class Passing extends StatelessWidget {
         ]),
       ],
     ]);
+  }
+
+  Widget _queued(BuildContext context, ValueNotifier<bool> open, int all, int failed) {
+    final s = context.skin;
+    return Semantics(
+      button: true,
+      expanded: open.value,
+      child: InkWell(
+        onTap: () => open.value = !open.value,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(children: [
+            Icon(open.value ? Icons.arrow_drop_down : Icons.arrow_right, size: 18, color: s.accent),
+            Expanded(
+              child: Text(
+                '$all messages wait to be sent${failed > 0 ? ', $failed not sent' : ''}',
+                style: s.body.copyWith(color: failed > 0 ? s.warn : s.text),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
   }
 
   /// Sent, but Claude has not read it yet.
