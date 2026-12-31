@@ -12,6 +12,7 @@ import 'look.dart';
 import 'md.dart';
 import 'parts.dart';
 import 'pc.dart';
+import 'video.dart';
 
 /// Which steps are open. It stays while one scrolls.
 class Opened extends ChangeNotifier {
@@ -560,7 +561,15 @@ class Sent extends StatelessWidget {
         for (final (n, f) in files.indexed)
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: f['picture'] == true
+            child: f['video'] == true
+                ? VideoTile(
+                    pc: pc,
+                    item: at,
+                    n: n,
+                    name: '${f['name']}',
+                    picture: (open) => Shown(pc: pc, item: at, n: n, what: 'file', name: '${f['name']}', open: open),
+                  )
+                : f['picture'] == true
                 ? Shown(pc: pc, item: at, n: n, what: 'file', name: '${f['name']}')
                 : Row(children: [
                     if (_sounds.any('${f['name']}'.toLowerCase().endsWith)) ...[
@@ -815,7 +824,16 @@ class _GalleryState extends State<Gallery> {
       child: Box(
         pad: const EdgeInsets.all(2),
         child: Center(
-          child: Shown(
+          child: a['video'] == true
+              ? VideoTile(
+                  pc: widget.pc,
+                  item: item,
+                  n: n,
+                  name: name!,
+                  picture: (open) => Shown(
+                      key: ValueKey('$item file $n'), pc: widget.pc, item: item, n: n, what: 'file', name: name, open: open),
+                )
+              : Shown(
             key: ValueKey('$item ${a['what']} $n'),
             pc: widget.pc,
             item: item,
@@ -832,7 +850,7 @@ class _GalleryState extends State<Gallery> {
   @override
   Widget build(BuildContext context) {
     final s = context.skin, all = _all;
-    final pictures = [for (final a in all ?? const <Json>[]) if (a['sound'] != true) a];
+    final pictures = [for (final a in all ?? const <Json>[]) if (a['sound'] != true && a['video'] != true) a];
     return Over(
       title: 'Pictures and sounds',
       child: _why != null

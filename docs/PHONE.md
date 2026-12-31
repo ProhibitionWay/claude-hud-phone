@@ -40,6 +40,8 @@ resume, unpark, model, effort, mode, auto, detail{value}, settings{look}, set{id
 todo{group,title,line,tidy}, todo_make{over}, cleanup, rewind{item}, rewind_choose, earlier, more{what,item,nth,small}, files, assets, diff, search{text,all}, upload{name,data}.
 
 `more` with `small`: a picture as a thumbnail (400 pixels, some kilobytes; `claude_media::thumbnail`). The app shows only these in the conversation and gets the whole picture after a tap.
+A video Claude has sent: `more{what:file,small}` gives a frame of it as a thumbnail, and `more{what:file,from}` gives `{size,data}`, 2 MB from that place on.
+The app (`video.dart`) collects the pieces in its cache, only the watched video stays, 500 MB at most, and `VideoScreen.kt` plays it.
 No field of a request may be called `n` or `do`: up to app v0.5.0 the place of a picture was sent as `n`, over the number of the request, so its answer found nobody.
 
 Times (`since`) are Unix seconds of the PC.

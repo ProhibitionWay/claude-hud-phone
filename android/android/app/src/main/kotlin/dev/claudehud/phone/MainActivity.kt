@@ -32,6 +32,12 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "claude_hud/video").setMethodCallHandler { call, result ->
+            val path = call.arguments as? String
+            if (call.method != "play" || path == null) return@setMethodCallHandler result.notImplemented()
+            startActivity(Intent(this, VideoScreen::class.java).putExtra(VideoScreen.PATH, path))
+            result.success(null)
+        }
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "claude_hud/background")
         this.channel = channel
         channel.setMethodCallHandler { call, result ->
