@@ -217,6 +217,23 @@ class _FieldState extends State<Field> {
     if (await attempt(context, () => pc.ask('timed', {'text': draft.text, ...when}))) draft.clear();
   }
 
+  /// A button with its warning above it.
+  Widget _warned(Skin s, String? warning, Widget button) => warning == null
+      ? button
+      : Column(mainAxisSize: MainAxisSize.min, children: [Text(warning, style: s.small.copyWith(color: s.warn)), button]);
+
+  Future<void> _auto(Json m) async {
+    if (m['key'] == 'pilot' && pc.tab['auto'] != 'pilot') {
+      final s = context.skin;
+      final yes = await sure(context, 'Are you sure?', [
+        ('AC-AutoPilot never stops by itself while there is work.', s.warn),
+        ('It commits, pushes and merges by itself, and can use up your 5-hour and weekly limits.', null),
+      ], 'Yes, turn it on', color: s.warn);
+      if (!yes || !mounted) return;
+    }
+    await attempt(context, () => pc.ask('auto', {'value': m['key']}));
+  }
+
   Future<void> _helpers(bool on) async {
     if (!on) {
       await attempt(context, () => pc.ask('agents', {'on': false}));
@@ -224,7 +241,7 @@ class _FieldState extends State<Field> {
     }
     final s = context.skin;
     final yes = await sure(context, 'Are you sure?', [
-      ('"Get it done" can use a massive amount of tokens.', s.warn),
+      ('"Get it done!" can use a massive amount of tokens.', s.warn),
       ('Claude then starts as many helper agents as the work allows, each with its own context. Your 5-hour and weekly limits '
           'can run out much sooner. It stays on in this project until you switch it off.', null),
     ], 'Yes, turn it on', color: s.warn);
@@ -316,7 +333,8 @@ class _FieldState extends State<Field> {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 7),
-      child: Row(children: [
+      // The buttons stay in one line where a warning stands above one of them.
+      child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
         // What stops Claude is always in sight.
         if (busy)
           gap(Press('Stop', () => attempt(context, () => pc.ask('stop')), color: s.bad, small: true, about: 'Claude stops what it does'))
@@ -326,10 +344,11 @@ class _FieldState extends State<Field> {
         gap(Press('', _timer, icon: Icons.alarm, small: true, about: 'Send this at a set time')),
         apart(),
         for (final m in t.list('autos'))
-          gap(Press('${m['name']}', () => attempt(context, () => pc.ask('auto', {'value': m['key']})),
-              on: m['key'] == t['auto'], small: true, about: '${m['about']}')),
+          gap(_warned(s, m['key'] == 'pilot' ? 'Never Stops!' : null,
+              Press('${m['name']}', () => _auto(m), on: m['key'] == t['auto'], small: true, about: '${m['about']}'))),
         apart(),
-        gap(Press('Get it done', () => _helpers(!agents), on: agents, small: true, about: 'Claude uses many helper agents')),
+        gap(_warned(s, 'Burns Tokens!',
+            Press('Get it done!', () => _helpers(!agents), on: agents, small: true, about: 'Claude uses many helper agents'))),
         if (!chatting)
           gap(Press('Cleanup', _cleanup, small: true,
               about: 'Claude looks for files this project no longer needs. Nothing is deleted before you tick it')),

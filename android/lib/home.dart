@@ -214,10 +214,29 @@ class Tabs extends StatelessWidget {
     'quiet': 'Open',
   };
 
-  Future<void> _close(BuildContext context, Json t) async {
-    final what = await choose<String>(context, '${t['name']}', const [('close', 'Close', 'The conversation stays in the list')], null);
+  /// `c`: one of the project's chats, where each has a tab.
+  Future<void> _close(BuildContext context, Json t, Json? c) async {
+    final what = await choose<String>(context, c == null ? '${t['name']}' : '${t['name']} · ${c['title']}', [
+      ('new', 'New chat in a new tab', 'This one goes on beside it'),
+      if (c != null) ('end', 'Close this chat', 'The conversation stays in the list'),
+      ('close', c == null ? 'Close' : 'Close the project', c == null ? 'The conversation stays in the list' : 'All its chats'),
+    ], null);
     if (what == null || !context.mounted) return;
     await attempt(context, () async {
+      if (what == 'new') {
+        pc.see(t['key'] as int);
+        await pc.ask('new_tab');
+        return;
+      }
+      if (what == 'end') {
+        pc.see(t['key'] as int);
+        final v = await pc.ask('end_chat', {'at': c!['at']});
+        if (v is! Map || v['sure'] != true || !context.mounted) return;
+        final yes = await sure(context, 'Close this chat?', const [('Claude is at work there. Closing ends it.', null)], 'Close',
+            color: context.skin.bad);
+        if (yes) await pc.ask('end_chat', {'at': c['at'], 'sure': true});
+        return;
+      }
       final v = await pc.ask('close', {'key': t['key']});
       if (v is! Map || v['sure'] != true || !context.mounted) return;
       final yes = await sure(context, 'Close ${t['name']}?', const [
@@ -233,6 +252,11 @@ class Tabs extends StatelessWidget {
     builder: (context, _) {
       final s = context.skin, tabs = pc.hub.list('tabs');
       final asks = tabs.any((t) => t['sign'] == 'asks' && t['key'] != pc.key.value);
+      // A project with several chats has a tab for each of them.
+      final all = <(Json, Json?)>[
+        for (final t in tabs)
+          if (t['chats'] is List) for (final c in (t['chats'] as List).cast<Json>()) (t, c) else (t, null),
+      ];
       return Container(
         height: 46,
         color: s['strip'],
@@ -245,7 +269,7 @@ class Tabs extends StatelessWidget {
             ]),
           Expanded(
             child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.only(top: 5), children: [
-              for (final t in tabs) _tab(context, s, t),
+              for (final (t, c) in all) _tab(context, s, t, c),
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 0, 8, 5),
                 child: Press('+', () => pc.see(null), small: true, on: pc.key.value == null, about: 'New tab'),
@@ -257,23 +281,28 @@ class Tabs extends StatelessWidget {
     },
   );
 
-  Widget _tab(BuildContext context, Skin s, Json t) {
-    final on = t['key'] == pc.key.value, sign = '${t['sign']}';
+  Widget _tab(BuildContext context, Skin s, Json t, Json? c) {
+    final on = t['key'] == pc.key.value && (c == null || c['on'] == true), sign = '${(c ?? t)['sign']}';
+    final name = c == null ? '${t['name']}' : '${t['name']} · ${c['title']}';
     final color = switch (sign) {
       'asks' || 'limit' => s.warn,
       'working' || 'shell' => s.accent,
       'done' => s.good,
       _ => t['admin'] == true ? s['admin'] : s.dim,
     };
-    final questions = t['questions'] as int? ?? 0;
+    final questions = (c ?? t)['questions'] as int? ?? 0;
     return Semantics(
       button: true,
       selected: on,
-      label: '${t['name']}, ${_told[sign] ?? ''}${questions == 0 ? '' : questions == 1 ? ', 1 question for later' : ', $questions questions for later'}',
+      label: '$name, ${_told[sign] ?? ''}${questions == 0 ? '' : questions == 1 ? ', 1 question for later' : ', $questions questions for later'}',
       excludeSemantics: true,
       child: GestureDetector(
-        onTap: () => pc.see(t['key'] as int),
-        onLongPress: () => _close(context, t),
+        onTap: () {
+          pc.see(t['key'] as int);
+          // The PC shows one chat of a project: it changes over to this one.
+          if (c != null && c['on'] != true) attempt(context, () => pc.ask('unpark', {'at': c['at']}));
+        },
+        onLongPress: () => _close(context, t, c),
         child: Container(
           constraints: const BoxConstraints(maxWidth: 190, minWidth: 90),
           margin: const EdgeInsets.only(left: 4),
@@ -289,7 +318,7 @@ class Tabs extends StatelessWidget {
             Sign(sign, color),
             const SizedBox(width: 8),
             Flexible(
-              child: Text('${t['name']}', maxLines: 1, overflow: TextOverflow.ellipsis,
+              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: s.body.copyWith(color: t['admin'] == true ? s['admin'] : (on ? s.text : s.dim))),
             ),
             if (questions > 0) Padding(padding: const EdgeInsets.only(left: 7), child: Saved(questions, s.warn)),

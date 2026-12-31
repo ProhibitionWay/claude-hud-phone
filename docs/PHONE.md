@@ -32,11 +32,11 @@ A sleeping phone has a clock that stands still, so it answers each `ping` of the
 if questions come late on a real phone, that is the next thing to try. Tried in the emulator, also with Doze forced; an emulator does not stop its processor, though.
 
 ## The messages (JSON)
-PC to phone, only what has changed: `hello{address}`, `hub{set:{tabs[{key,name,sign,admin,chat,questions}],look,version,pc,address}}`, `tab{key,set}`,
+PC to phone, only what has changed: `hello{address}`, `hub{set:{tabs[{key,name,sign,admin,chat,questions,chats?[{at,on,title,sign,questions}]}],news[{number,title,text}],look,version,pc,address}}`, `tab{key,set}`,
 `items{first,from,list}`, `live{add?,text,thinking}`, `back{text,pictures}`, `closed{key}`, `answer{n,v|error}`.
 
-Phone to PC, `{"n","do","key",…}`, each gets an `answer`: see, projects, open, chat, close{sure}, say{text,pictures}, stop, go_on, answer{id,value,reason,answers}, new_chat,
-resume, unpark, model, effort, mode, auto, detail{value}, settings{look}, set{id,value}, agents{on}, send_now, take_back, stop_task, ask_me, ask_idle (an `answer` whose id is `later:<question>` answers one for later before it is asked), timed{text,when|idle}, timed_now, timed_drop,
+Phone to PC, `{"n","do","key",…}`, each gets an `answer`: see, projects, open, chat, close{sure}, say{text,pictures}, stop, go_on, answer{id,value,reason,answers}, new_chat, new_tab, end_chat{at,sure},
+resume, unpark, model, effort, mode, auto, detail{value}, settings{look}, set{id,value}, agents{on}, send_now, take_back, stop_task, ask_idle (an `answer` whose id is `later:<question>` answers one for later before it is asked), timed{text,when|idle}, timed_now, timed_drop,
 todo{group,title,line,tidy}, todo_make{over}, cleanup, rewind{item}, rewind_choose, earlier, more{what,item,nth,small}, files, assets, diff, search{text,all}, upload{name,data}.
 
 `more` with `small`: a picture as a thumbnail (400 pixels, some kilobytes; `claude_media::thumbnail`). The app shows only these in the conversation and gets the whole picture after a tap.
@@ -53,7 +53,8 @@ skills; the app asks again each second. Left out on purpose: admin rights, permi
 
 ## What a phone can never do
 Switch on admin rights, change permission rules or MCP servers. Commands behind `!`, "Always allow", a permission mode that asks less than the present one, open a folder that is not in the list of projects, read a file by its
-path, terminal screens, forms of MCP servers. The PC refuses it, whatever the app says; it writes a list of what each phone has done (`phones.log`).
+path, terminal screens, forms of MCP servers. The PC refuses these, whatever the app says. AC-AutoPilot is the exception (owner OmicronVega,
+2026-12-31): a phone may switch it on, and the app asks "Are you sure?" first; that is the app's question, the PC takes the request without it. The PC writes a list of what each phone has done (`phones.log`).
 
 ## Updates
 `update.dart`, `Updates.kt`. As on the PC: while the app is in front it asks GitHub for the newest release of `claude-hud-phone`, every 10 minutes at first (Settings, VERSION: 2 minutes to only at the start), and shows a bar if it is newer than

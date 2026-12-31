@@ -22,7 +22,7 @@ class Side extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([pc.tab, pc.pcs, pc.reach, pc.chatsShut]),
+    listenable: Listenable.merge([pc.tab, pc.hub, pc.pcs, pc.reach, pc.chatsShut, pc.newsSeen]),
     builder: (context, _) {
       final s = context.skin, t = pc.tab;
       final name = '${t['name'] ?? (pc.key.value == null ? 'Claude HUD' : '')}';
@@ -47,6 +47,7 @@ class Side extends StatelessWidget {
               ]),
             const SizedBox(height: 4),
             Expanded(child: here ? _lists(context, s) : const SizedBox()),
+            if (pc.hub.list('news').any((n) => (n['number'] as int) > pc.newsSeen.value)) News(pc),
             if (waits.isNotEmpty) Queue(pc),
             Divider(height: 12, color: s.line),
             Row(children: [
@@ -200,6 +201,7 @@ class Todos extends StatefulWidget {
   final VoidCallback leave;
 
   static final _open = <String>{};
+  static final _shutSections = <String>{};
   static bool _shut = false;
 
   @override
@@ -223,19 +225,35 @@ class _TodosState extends State<Todos> {
           Press('Do', () => _send({...more, 'tidy': false}), small: true, about: 'Claude does it'),
         ]);
 
-  @override
-  Widget build(BuildContext context) {
-    final s = context.skin, t = pc.tab;
-    final groups = t.list('todos'), made = t['todos_made'] == true, works = t['todos_works'] == true;
-    final all = groups.fold(0, (n, g) => n + (g['items'] as List).length);
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _head(s, made ? 'TODO  ·  $all' : 'TODO', !Todos._shut, () => setState(() => Todos._shut = !Todos._shut), color: s.accent),
-      if (!Todos._shut) ...[
+  static const _sections = [('fresh', 'Fresh TODOs'), ('expired', 'Expired TODOs'), ('old', 'Old TODOs')];
+
+  /// Fresh, Expired or Old TODOs, as the sections of the PC, each with its categories.
+  List<Widget> _section(Skin s, List<Json> groups, String age, String name) {
+    final of = <Json>[
+      for (final g in groups)
+        {'name': g['name'], 'items': [for (final i in (g['items'] as List).cast<Json>()) if (i['age'] == age) i]},
+    ]..removeWhere((g) => (g['items'] as List).isEmpty);
+    final count = of.fold(0, (n, g) => n + (g['items'] as List).length);
+    final shown = !Todos._shutSections.contains(age);
+    return [
+      _head(s, '$name  ·  $count', shown, () {
+        setState(() => shown ? Todos._shutSections.add(age) : Todos._shutSections.remove(age));
+      }, color: age == 'expired' && count > 0 ? s.warn : s.accent),
+      if (shown) ..._groups(s, of, age),
+    ];
+  }
+
+  /// `age`: the section these stand in, if the list is sorted.
+  List<Widget> _groups(Skin s, List<Json> groups, String? age) {
+    String id(Json g) => age == null ? '${g['name']}' : '$age/${g['name']}';
+    bool open(Json g) => Todos._open.contains(id(g));
+    Json of(Json g) => {'group': g['name'], 'age': ?age};
+    return [
         for (final g in groups) ...[
-          _head(s, '${g['name']} (${(g['items'] as List).length})', Todos._open.contains(g['name']), () {
-            setState(() => Todos._open.contains(g['name']) ? Todos._open.remove(g['name']) : Todos._open.add('${g['name']}'));
-          }, after: Todos._open.contains(g['name']) && (g['items'] as List).length > 1 ? _buttons({'group': g['name']}) : null),
-          if (Todos._open.contains(g['name']))
+          _head(s, '${g['name']} (${(g['items'] as List).length})', open(g), () {
+            setState(() => open(g) ? Todos._open.remove(id(g)) : Todos._open.add(id(g)));
+          }, after: open(g) && (g['items'] as List).length > 1 ? _buttons(of(g)) : null),
+          if (open(g))
             for (final i in (g['items'] as List).cast<Json>())
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 3, 0, 3),
@@ -255,10 +273,25 @@ class _TodosState extends State<Todos> {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  _buttons({'group': g['name'], 'title': i['title'], 'line': i['line']}, waits: i['waits'] == true),
+                  _buttons({...of(g), 'title': i['title'], 'line': i['line']}, waits: i['waits'] == true),
                 ]),
               ),
         ],
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.skin, t = pc.tab;
+    final groups = t.list('todos'), made = t['todos_made'] == true, works = t['todos_works'] == true;
+    final all = groups.fold(0, (n, g) => n + (g['items'] as List).length);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _head(s, made ? 'TODO  ·  $all' : 'TODO', !Todos._shut, () => setState(() => Todos._shut = !Todos._shut), color: s.accent),
+      if (!Todos._shut) ...[
+        if (t['todos_sorted'] != true)
+          ..._groups(s, groups, null)
+        else
+          for (final (age, name) in _sections) ..._section(s, groups, age, name),
         if (made && all == 0 && !works) Text('Nothing is open', style: s.small),
         const SizedBox(height: 4),
         if (works)
@@ -276,6 +309,39 @@ class _TodosState extends State<Todos> {
           ]),
       ],
     ]);
+  }
+}
+
+/// The notes of new features, as above the Live Queue on the PC, until dismissed here.
+class News extends StatelessWidget {
+  const News(this.pc, {super.key});
+  final Pc pc;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.skin;
+    final all = pc.hub.list('news').where((n) => (n['number'] as int) > pc.newsSeen.value).toList();
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+      decoration: s.boxed(s.card, s.line),
+      constraints: const BoxConstraints(maxHeight: 180),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: Text("What's new", style: s.body.copyWith(color: s.accent))),
+          Press('Dismiss', () => pc.dismissNews(all.first['number'] as int), small: true),
+        ]),
+        Flexible(
+          child: ListView(shrinkWrap: true, padding: EdgeInsets.zero, children: [
+            for (final n in all) ...[
+              Text('${n['title']}', style: s.body.copyWith(fontSize: 13.5, fontWeight: FontWeight.w600)),
+              Text('${n['text']}', style: s.small),
+              const SizedBox(height: 6),
+            ],
+          ]),
+        ),
+      ]),
+    );
   }
 }
 

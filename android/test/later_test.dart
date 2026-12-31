@@ -23,7 +23,7 @@ void main() {
       return null;
     };
     await settle(t);
-    await t.tap(find.text('Answer now'));
+    await t.tap(find.text('Ask me now'));
     await settle(t);
     expect(find.byType(Later), findsOneWidget);
     expect(find.text("Don't answer"), findsNothing);

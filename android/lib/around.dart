@@ -98,9 +98,7 @@ class Passing extends StatelessWidget {
       if (all.isNotEmpty) ...[
         const SizedBox(height: 4),
         Wrap(spacing: 6, runSpacing: 6, children: [
-          Press('Answer now', open, color: context.skin.accent, small: true, about: 'Answer before Claude asks'),
-          Press('Ask me now', pc.tab['ask'] == null ? () => attempt(context, () => pc.ask('ask_me')) : null,
-              color: context.skin.accent, small: true, about: 'Claude asks them together'),
+          Press('Ask me now', open, color: context.skin.accent, small: true, about: 'Answer before Claude asks'),
           Press('Ask me when idle', () => attempt(context, () => pc.ask('ask_idle', {'on': !waits})),
               on: waits, color: context.skin.accent, small: true, about: 'Claude asks them once it has finished everything'),
         ]),
