@@ -357,7 +357,7 @@ class Settings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([pc.look, pc.lock, pc.stay, pc.reach, pc.hub, pc.pcs, flatJarvis, pc.updates.on, pc.updates.every, pc.updates.found, pc.updates.says, pc.updates.busy]),
+    listenable: Listenable.merge([pc.look, pc.lock, pc.stay, pc.reach, pc.hub, pc.pcs, flatJarvis, pc.updates.on, pc.updates.every, pc.updates.found, pc.updates.says, pc.updates.busy, pc.tab]),
     builder: (context, _) {
       final s = context.skin;
       final there = pc.reach.value == Reach.there;
@@ -404,6 +404,19 @@ class Settings extends StatelessWidget {
               await pc.forget(gone);
             }, color: s.bad, small: true),
           ]),
+          // The PC says how it has it. An older one says nothing, and then there is nothing to choose.
+          if (pc.tab['idle_send'] case final bool idle) ...[
+            title('MESSAGES'),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final on in const [true, false])
+                Press(on ? 'Send "When idle"' : 'Off', there ? () => attempt(context, () => pc.ask('idle_send', {'on': on})) : null,
+                    on: idle == on, small: true),
+            ]),
+            const SizedBox(height: 6),
+            Text('Off: a message interrupts Claude while it works, which is inefficient.', style: s.small.copyWith(color: s.warn)),
+            const SizedBox(height: 4),
+            Text('A setting of the PC, for all its projects.', style: s.small),
+          ],
           title('LOCK'),
           Wrap(spacing: 6, children: [
             Press('Ask for fingerprint or PIN', () => pc.lockWith(true), on: pc.lock.value, small: true),

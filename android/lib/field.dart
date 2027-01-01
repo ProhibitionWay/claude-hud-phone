@@ -297,7 +297,11 @@ class _FieldState extends State<Field> {
       decoration: InputDecoration(
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
-        hintText: busy ? 'Add something. Claude reads it after the current step' : 'Message Claude. / commands, @ files',
+        hintText: !busy
+            ? 'Message Claude. / commands, @ files'
+            : pc.tab['idle_send'] == true
+            ? 'Add something. Claude gets it when idle'
+            : 'Add something. Claude reads it after the current step',
         hintMaxLines: 1,
       ),
     );

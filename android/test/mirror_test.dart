@@ -1,4 +1,6 @@
+import 'package:claude_hud_phone/pages.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'fake.dart';
 
@@ -70,7 +72,7 @@ void main() {
       'auto': 'off',
       'autos': <Json>[
         {'key': 'off', 'name': 'Off', 'about': ''},
-        {'key': 'compact', 'name': 'AC-Restart', 'about': ''},
+        {'key': 'compact', 'name': 'AC-SingleTask', 'about': ''},
         {'key': 'run', 'name': 'AC-AutoRun', 'about': ''},
         {'key': 'pilot', 'name': 'AC-AutoPilot', 'about': ''},
       ],
@@ -88,6 +90,20 @@ void main() {
     await t.tap(find.text('Yes, turn it on'));
     await settle(t);
     expect(fake.said.lastWhere((w) => w['do'] == 'auto')['value'], 'pilot');
+    await end(t, pc);
+  });
+
+  testWidgets('"When idle" is switched on the phone for the PC, with its warning', (t) async {
+    final pc = await open(t, tab: {'idle_send': true});
+    Navigator.of(t.element(find.byType(Scaffold).first)).push(MaterialPageRoute<void>(builder: (_) => Settings(pc)));
+    await settle(t);
+    await t.scrollUntilVisible(find.text('Send "When idle"'), 200, scrollable: find.byType(Scrollable).last);
+    expect(find.textContaining('interrupts Claude'), findsOneWidget);
+    // The first "Off" after it is its own.
+    final off = find.descendant(of: find.ancestor(of: find.text('Send "When idle"'), matching: find.byType(Wrap)).first, matching: find.text('Off'));
+    await t.tap(off);
+    await settle(t);
+    expect(fake.said.lastWhere((w) => w['do'] == 'idle_send')['on'], false);
     await end(t, pc);
   });
 }
