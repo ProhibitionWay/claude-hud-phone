@@ -65,15 +65,19 @@ void main() {
     await end(t, pc);
   });
 
-  testWidgets('both heavy buttons are warned about, and AC-AutoPilot asks first', (t) async {
+  testWidgets('the buttons with a warning have it, and AC-AutoPilot asks first', (t) async {
     final pc = await open(t, tab: {
       'auto': 'off',
       'autos': <Json>[
         {'key': 'off', 'name': 'Off', 'about': ''},
+        {'key': 'compact', 'name': 'AC-Restart', 'about': ''},
+        {'key': 'run', 'name': 'AC-AutoRun', 'about': ''},
         {'key': 'pilot', 'name': 'AC-AutoPilot', 'about': ''},
       ],
     });
     expect(find.text('Never Stops!'), findsOneWidget);
+    expect(find.text('Stops After Task!'), findsOneWidget);
+    expect(find.text('Stops If Blocked!'), findsOneWidget);
     expect(find.text('Burns Tokens!'), findsOneWidget);
     await t.ensureVisible(find.text('AC-AutoPilot'));
     await settle(t);

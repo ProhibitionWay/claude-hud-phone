@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/claude-line", "crates/claude-looks", "crates/claude-phone"]
 
 [workspace.package]
-version = "0.97.8"
+version = "0.97.10"
 edition = "2024"
 publish = false
 
