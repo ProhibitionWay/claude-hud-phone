@@ -349,7 +349,7 @@ class _FieldState extends State<Field> {
         gap(Press('', _timer, icon: Icons.alarm, small: true, about: 'Send this at a set time')),
         apart(),
         for (final m in t.list('autos'))
-          gap(_warned(s, const {'compact': 'Stops After Task!', 'run': 'Stops If Blocked!', 'pilot': 'Never Stops!'}[m['key']],
+          gap(_warned(s, const {'compact': 'Stops After Task!', 'run': 'Stops When Done!', 'pilot': 'Never Stops!'}[m['key']],
               Press('${m['name']}', () => _auto(m), on: m['key'] == t['auto'], small: true, about: '${m['about']}'))),
         apart(),
         gap(_warned(s, 'Burns Tokens!',

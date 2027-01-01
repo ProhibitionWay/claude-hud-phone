@@ -25,9 +25,9 @@ Future<Pc> app(WidgetTester t, Look look) async {
   t.view.devicePixelRatio = 2.625;
   addTearDown(t.view.reset);
   final pc = await connected();
-  // In 3D his rings are where his way so far has brought them, so no two pictures of him are the same.
-  flatJarvis.value = true;
-  addTearDown(() => flatJarvis.value = false);
+  // In 3D his rings, and her hair, are where their way so far has brought them, so no two pictures of them are the same.
+  flatJarvis.value = flatCyber.value = true;
+  addTearDown(() => flatJarvis.value = flatCyber.value = false);
   pc.wear(look);
   fake.answers = (v) => v['do'] == 'projects' ? <Json>[] : null;
   await t.pumpWidget(RepaintBoundary(key: _all, child: App(pc, ask: () async => true)));

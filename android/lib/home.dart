@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -177,23 +178,36 @@ class Newer extends StatelessWidget {
     builder: (context, _) {
       final s = context.skin, newer = updates.found.value;
       if (newer == null) return const SizedBox();
+      final said = updates.says.value;
+      final text = Text(said ?? 'Version ${newer.version} of this app is out',
+          style: s.body.copyWith(fontSize: 14), maxLines: 6, overflow: TextOverflow.ellipsis);
+      final buttons = <Widget>[
+        if (updates.busy.value)
+          const Busy()
+        else ...[
+          Press('Get it now!', updates.install, small: true, about: 'Claude on the PC reads what changed, then Android asks you'),
+          const SizedBox(width: 6),
+          Press('', () => _more(context, newer), icon: Icons.more_vert, small: true, about: 'What is new, or hide it'),
+        ],
+      ];
       return Container(
         color: s.card,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(children: [
-          Expanded(
-            child: Text(updates.says.value ?? 'Version ${newer.version} of this app is out',
-                style: s.body.copyWith(fontSize: 14), maxLines: 6, overflow: TextOverflow.ellipsis),
-          ),
-          const SizedBox(width: 8),
-          if (updates.busy.value)
-            const Busy()
-          else ...[
-            Press('Get it now!', updates.install, small: true, about: 'Claude on the PC reads what changed, then Android asks you'),
-            const SizedBox(width: 6),
-            Press('', () => _more(context, newer), icon: Icons.more_vert, small: true, about: 'What is new, or hide it'),
-          ],
-        ]),
+        // What was said can be long: it takes the whole width, and the buttons stand below.
+        child: said == null
+            ? Row(children: [Expanded(child: text), const SizedBox(width: 8), ...buttons])
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                text,
+                const SizedBox(height: 6),
+                Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                  Press('Copy', () {
+                    Clipboard.setData(ClipboardData(text: said));
+                    tell(context, 'Copied');
+                  }, icon: Icons.copy, small: true, about: 'Copies the whole message'),
+                  const SizedBox(width: 6),
+                  ...buttons,
+                ]),
+              ]),
       );
     },
   );

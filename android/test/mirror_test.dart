@@ -48,6 +48,10 @@ void main() {
     await settle(t);
     final said = fake.said.lastWhere((w) => w['do'] == 'todo');
     expect((said['group'], said['age'], said['tidy']), ('Sound', 'fresh', false));
+    await t.tap(find.text('Qidy').first);
+    await settle(t);
+    final quick = fake.said.lastWhere((w) => w['do'] == 'todo');
+    expect((quick['tidy'], quick['quick']), (true, true));
     await end(t, pc);
   });
 
@@ -79,7 +83,7 @@ void main() {
     });
     expect(find.text('Never Stops!'), findsOneWidget);
     expect(find.text('Stops After Task!'), findsOneWidget);
-    expect(find.text('Stops If Blocked!'), findsOneWidget);
+    expect(find.text('Stops When Done!'), findsOneWidget);
     expect(find.text('Burns Tokens!'), findsOneWidget);
     await t.ensureVisible(find.text('AC-AutoPilot'));
     await settle(t);

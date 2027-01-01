@@ -207,7 +207,7 @@ Widget _head(Skin s, String text, bool open, VoidCallback tap, {Color? color, Wi
   ),
 );
 
-/// What the project has open. "Do" and "Tidy" send it to Claude once it is idle.
+/// What the project has open. "Do", "Tidy" and "Qidy" send it to Claude once it is idle.
 class Todos extends StatefulWidget {
   const Todos(this.pc, {super.key, required this.leave});
   final Pc pc;
@@ -233,6 +233,10 @@ class _TodosState extends State<Todos> {
   Widget _buttons(Json more, {bool waits = false}) => waits
       ? Text('Queued', style: context.skin.small)
       : Row(mainAxisSize: MainAxisSize.min, children: [
+          Press('Qidy', () => _send({...more, 'tidy': true, 'quick': true}),
+              small: true,
+              about: 'Quick Tidy: asks you nothing, takes what Claude recommends, also to remove or rewrite'),
+          const SizedBox(width: 4),
           Press('Tidy', () => _send({...more, 'tidy': true}), small: true, about: 'Only brings it up to date'),
           const SizedBox(width: 4),
           Press('Do', () => _send({...more, 'tidy': false}), small: true, about: 'Claude does it'),

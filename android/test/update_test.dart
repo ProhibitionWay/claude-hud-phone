@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:claude_hud_phone/home.dart';
 import 'package:claude_hud_phone/look.dart';
 import 'package:claude_hud_phone/store.dart';
@@ -176,6 +177,15 @@ void main() {
     await t.tap(find.text('Get it now!'));
     await t.pumpAndSettle();
     expect(find.text('Not installed. Claude stopped it: it sends your files away.'), findsOneWidget);
+    // "Copy" takes all of the message, also what the card cuts off.
+    String? copied;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+      return null;
+    });
+    await t.tap(find.text('Copy'));
+    await t.pumpAndSettle();
+    expect(copied, 'Not installed. Claude stopped it: it sends your files away.');
     u.check = null;
     await t.tap(find.text('Get it now!'));
     await t.pumpAndSettle();

@@ -37,7 +37,7 @@ PC to phone, only what has changed: `hello{address}`, `hub{set:{tabs[{key,name,s
 
 Phone to PC, `{"n","do","key",…}`, each gets an `answer`: see, projects, open, chat, close{sure}, say{text,pictures}, stop, go_on, answer{id,value,reason,answers}, new_chat, new_tab, end_chat{at,sure},
 resume, unpark, model, effort, mode, auto, detail{value}, settings{look}, set{id,value}, agents{on}, send_now, take_back, stop_task, ask_idle (an `answer` whose id is `later:<question>` answers one for later before it is asked), timed{text,when|idle}, timed_now, timed_drop, timed_up, timed_down,
-todo{group,title,line,tidy}, todo_make{over}, cleanup, rewind{item}, rewind_choose, earlier, more{what,item,nth,small}, files, assets, diff, search{text,all}, upload{name,data}.
+todo{group,title,line,tidy,quick}, todo_make{over}, cleanup, rewind{item}, rewind_choose, earlier, more{what,item,nth,small}, files, assets, diff, search{text,all}, upload{name,data}.
 
 `more` with `small`: a picture as a thumbnail (400 pixels, some kilobytes; `claude_media::thumbnail`). The app shows only these in the conversation and gets the whole picture after a tap.
 A video Claude has sent: `more{what:file,small}` gives a frame of it as a thumbnail, and `more{what:file,from}` gives `{size,data}`, 2 MB from that place on.
