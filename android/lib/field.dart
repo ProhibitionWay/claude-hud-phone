@@ -228,6 +228,7 @@ class _FieldState extends State<Field> {
       final yes = await sure(context, 'Are you sure?', [
         ('AC-AutoPilot never stops by itself while there is work.', s.warn),
         ('It commits, pushes and merges by itself, and can use up your 5-hour and weekly limits.', null),
+        ('Of your TODOs it only takes Fresh and Expired ones, not Old ones.', null),
       ], 'Yes, turn it on', color: s.warn);
       if (!yes || !mounted) return;
     }
