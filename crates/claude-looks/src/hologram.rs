@@ -78,7 +78,12 @@ struct Him {
     /// How far his rings have turned.
     turn: f64,
     pulse: f64,
+    /// How much of him is there at the start of the app, from 0 to 1. `WHOLE` afterwards.
+    made: f32,
 }
+
+/// Each part of him has been there forever.
+const WHOLE: f32 = f32::INFINITY;
 
 impl Him {
     fn draw(&self, d: &mut Drawing, all: &Space) {
@@ -91,9 +96,16 @@ impl Him {
             let tint = act.tint.0.lerp_to_gamma(Color32::WHITE, 0.35 * heat);
             shine(gold(heat).lerp_to_gamma(tint, act.tint.1), strength * act.strength)
         };
+        // While he powers up: the same for a part that is there since so long. It comes as a white flash.
+        let new = |since: f32, heat: f32, strength: f32| {
+            let flash = 1.0 - smooth(0.02, 0.14, since);
+            lit(heat + 0.7 * flash, strength * smooth(0.0, 0.04, since))
+        };
+        let grown = |since: f32| smooth(0.0, 0.3, since);
+        let core = grown(self.made);
         // The knot in the middle: loops that go through each other.
-        d.glow(space.middle, space.size * 0.6, lit(0.35, 1.0), 0.5);
-        d.glow(space.middle, space.size * 0.2, lit(0.9, 1.0), 0.75);
+        d.glow(space.middle, space.size * 0.6 * core, lit(0.35, 1.0), 0.5);
+        d.glow(space.middle, space.size * 0.2 * core, lit(0.9, 1.0), 0.75);
         for n in 0..9_u32 {
             let way = if n % 2 == 0 { 1.0 } else { -1.0 };
             let pose = Pose::STILL
@@ -102,19 +114,24 @@ impl Him {
                 .then(1, chance(n + 40) - turned(way * 0.31));
             let r = 0.075 + 0.016 * n as f32;
             let off = 0.03 * (chance(n + 60) - 0.5);
-            space.arc(d, &pose, (r, off), (0.0, 0.8), 0.014, |p| lit(1.0 - 0.06 * n as f32, 0.9 * (0.25 + 0.75 * p)));
+            let since = self.made - 0.02 * n as f32;
+            space.arc(d, &pose, (r, off), (0.0, 0.8 * grown(since)), 0.014, |p| {
+                new(since, 1.0 - 0.06 * n as f32, 0.9 * (0.25 + 0.75 * p))
+            });
         }
         // Two sweeps against each other, bright at the head.
         for (r, tilt, side, speed, long) in [(0.35, 0.1, 0.13, 0.55, 0.62), (0.43, -0.16, 0.05, -0.42, 0.55)] {
             let pose =
                 Pose::STILL.then(2, turned(speed)).then(0, tilt + turned(0.05)).then(1, side - turned(speed * 0.21));
+            let since = self.made - if speed > 0.0 { 0.12 } else { 0.18 };
+            let long = long * grown(since);
             let head = |p: f32| if speed > 0.0 { p } else { 1.0 - p };
             for (off, wide, strength) in [(0.0, 0.03, 0.95), (0.022, 0.012, 0.6), (-0.02, 0.012, 0.45)] {
                 space.arc(d, &pose, (r, off), (0.0, long), wide, |p| {
-                    lit(0.35 + 0.5 * head(p), strength * head(p).powf(1.3))
+                    new(since, 0.35 + 0.5 * head(p), strength * head(p).powf(1.3))
                 });
             }
-            space.arc(d, &pose, (r, 0.0), (0.0, long), 0.12, |p| lit(0.3, 0.14 * head(p)));
+            space.arc(d, &pose, (r, 0.0), (0.0, long), 0.12, |p| new(since, 0.3, 0.14 * head(p)));
         }
         let jump = ((self.pulse * 9.0) as u32).wrapping_mul(77);
         // Rings of circuits. Each turns its own way, and so does its axis.
@@ -125,6 +142,9 @@ impl Him {
             (0.48, 0.045, 48, -0.11, 0.21, 0.46, 0.038),
         ];
         for (k, (r, wide, pieces, tilt, side, speed, sways)) in rings.into_iter().enumerate() {
+            // From the inner one to the outer one, each once around, while it comes out to its place.
+            let since = self.made - 0.22 - 0.1 * (2 - k) as f32;
+            let r = r * (0.75 + 0.25 * grown(since));
             let k = k as u32 * 1000 + 7;
             let sway = 0.035 * (self.turn * f64::from(sways * 25.0)).sin() as f32;
             let pose = Pose::STILL.then(2, turned(speed)).then(0, tilt + sway).then(1, side + turned(sways));
@@ -137,7 +157,7 @@ impl Him {
                 let torn = if act.torn > 0.0 { act.torn * (chance((k + n).wrapping_add(jump)) - 0.5) } else { 0.0 };
                 let at = r + wide * (c(4) - 0.5) + torn;
                 let (off, step) = (wide * 0.9 * (c(5) - 0.5), wide * if c(6) < 0.5 { 0.45 } else { -0.45 });
-                let color = lit(0.25 + 0.75 * c(7) * blink, 0.45 + 0.55 * blink);
+                let color = new(since - 0.2 * from, 0.25 + 0.75 * c(7) * blink, 0.45 + 0.55 * blink);
                 // Along the ring, a corner, and on: as the lines on a board.
                 let mut points = vec![round(at, from, off), round(at, from + long, off)];
                 match (c(8) * 4.0) as u32 {
@@ -150,20 +170,21 @@ impl Him {
             }
             // What holds them together.
             for (off, strength) in [(-0.5, 0.5), (0.5, 0.32)] {
-                space.arc(d, &pose, (r + off * wide, 0.0), (0.0, 1.0), 0.008, |_| lit(0.25, strength));
+                space.arc(d, &pose, (r + off * wide, 0.0), (0.0, 1.0), 0.008, |p| new(since - 0.2 * p, 0.25, strength));
             }
-            space.arc(d, &pose, (r, 0.0), (0.0, 1.0), wide * 2.4, |_| lit(0.3, 0.17));
+            space.arc(d, &pose, (r, 0.0), (0.0, 1.0), wide * 2.4, |p| new(since - 0.2 * p, 0.3, 0.17));
         }
         // A piece of a ladder, the other way round again.
         let pose = Pose::STILL.then(2, -turned(0.13)).then(0, 0.03).then(1, -0.07 - turned(0.011));
+        let since = self.made - 0.5;
         for (r, strength) in [(0.725, 0.6), (0.8, 0.8)] {
-            space.arc(d, &pose, (r, 0.0), (0.0, 0.36), 0.01, |_| lit(0.45, strength));
+            space.arc(d, &pose, (r, 0.0), (0.0, 0.36), 0.01, |p| new(since - 0.2 * p, 0.45, strength));
         }
         for n in 0..=16_u32 {
             let turn = n as f32 / 16.0 * 0.36;
             let (from, to) = (0.725 - 0.03 * chance(n + 300), 0.8 + 0.04 * chance(n + 330));
             let ends = [round(from, turn, 0.0), round(to, turn, 0.0)].map(|v| pose.of(v));
-            space.line(d, 0.011, ends.into_iter().map(|v| (v, lit(0.5, 0.75))));
+            space.line(d, 0.011, ends.into_iter().map(|v| (v, new(since - 0.0125 * n as f32, 0.5, 0.75))));
         }
         // Lines of data that drift through him, all level.
         for n in 0..34_u32 {
@@ -173,7 +194,7 @@ impl Him {
             let pose = Pose::STILL.then(0, 0.25).then(1, c(2) + turned(way * (0.12 + 0.2 * c(3))));
             let blink = (0.5 + 0.5 * wave(1.5 + 3.0 * c(4), 30.0 * c(5))).powi(2);
             space.arc(d, &pose, (r, 0.8 * (c(6) - 0.5)), (0.0, 0.03 + 0.07 * c(5)), 0.01, |_| {
-                lit(0.4, 0.15 + 0.6 * blink)
+                new(self.made - 0.45 - 0.01 * n as f32, 0.4, 0.15 + 0.6 * blink)
             });
         }
     }
@@ -575,7 +596,7 @@ impl Life {
         let d = &mut drawing;
         let space = Space { middle: orb.center(), size: orb.width() / 2.0 };
         let Some(act) = self.act() else { return drawing };
-        Him { act, turn: self.turn, pulse: self.pulse }.draw(d, &space);
+        Him { act, turn: self.turn, pulse: self.pulse, made: WHOLE }.draw(d, &space);
         plates(d, &space, act.color, &self.plates());
         for (n, layer) in self.layers.iter().enumerate() {
             let covered = (n + 1..self.layers.len()).map(|n| 1.0 - self.share(n, LIGHTS));
@@ -591,6 +612,37 @@ impl Life {
 /// The picture after `t` seconds in this state.
 pub fn draw(mood: Mood, t: f32, orb: egui::Rect, pixels_per_point: f32) -> Drawing {
     Life::at(mood, t).picture(orb, pixels_per_point)
+}
+
+/// He powers up at the start of the app: from the core to the outside, and then the shell flies in, plate by plate. `made`
+/// from 0 to 1. `home`: in how many seconds he is in his place, where `Life` begins with what this gives at 0.
+pub fn start(made: f32, home: f32, (middle, size): (egui::Pos2, f32), pixels_per_point: f32) -> Drawing {
+    let mut drawing = Drawing::new(pixels_per_point);
+    let d = &mut drawing;
+    let space = Space { middle, size };
+    let (act, t) = (act(Mood::Idle, 0.0), -home);
+    // Fast at first, until he has come to rest.
+    let fast = (1.0 - made).clamp(0.0, 1.0).powi(2);
+    let turned = |speed: f32, more: f32| f64::from(t * speed - more * fast);
+    Him { act, turn: turned(act.speed, 1.3), pulse: turned(act.pulse, 0.0), made }.draw(d, &space);
+    let mut life = Life::at(Mood::Idle, 0.0);
+    (life.clock, life.spin) = (f64::from(t), turned(act.spin, 0.3));
+    let mut all = life.plates();
+    for (plate, (_, look)) in shell().iter().zip(&mut all) {
+        // From below to above, but not in rows.
+        let since = made - 0.45 - 0.13 * (plate.middle[1] + 1.0) - 0.06 * chance(plate.n + 90);
+        look.there *= smooth(0.0, 0.1, since);
+        look.light = look.light.max(1.0 - smooth(0.08, 0.3, since));
+        look.out += 0.9 * (1.0 - smooth(-0.05, 0.22, since));
+    }
+    plates(d, &space, act.color, &all);
+    // All of it is there: a wave of light goes out.
+    let wave = (made - 0.84) / 0.3;
+    if (0.0..1.0).contains(&wave) {
+        let color = shine(act.color, 0.5 * (1.0 - wave).powi(2));
+        d.halo(middle, size * (0.2 + 1.2 * wave), size * 0.25, (0.0, 1.0), |_| color);
+    }
+    drawing
 }
 
 #[cfg(test)]
@@ -627,6 +679,26 @@ mod tests {
             }
         }
         life
+    }
+
+    /// The one of the start and the one in the side panel, where that one begins.
+    #[test]
+    fn he_arrives_as_he_is_in_his_place() {
+        let (big, small) =
+            (start(2.0, 0.0, (orb().center(), 58.0), 2.0).mesh, Life::default().draw(Mood::Idle, 5.0, orb(), 2.0).mesh);
+        assert_eq!((big.vertices.len(), &big.indices), (small.vertices.len(), &small.indices));
+        assert!(big.vertices.iter().zip(&small.vertices).all(|(a, b)| a.pos.distance(b.pos) < 0.01));
+    }
+
+    #[test]
+    fn he_powers_up_from_nothing() {
+        let light = |made: f32| {
+            let mesh = start(made, 2.0, (orb().center(), 250.0), 1.0).mesh;
+            assert!(mesh.is_valid() && mesh.vertices.iter().all(|v| v.pos.is_finite()));
+            mesh.vertices.iter().filter(|v| v.color != Color32::TRANSPARENT).count()
+        };
+        let steps: Vec<_> = [0.0, 0.2, 0.4, 0.6, 0.8].map(light).into();
+        assert!(steps[0] < 100 && steps.is_sorted_by(|a, b| a < b), "{steps:?}");
     }
 
     #[test]

@@ -210,6 +210,7 @@ thread_local! {
     /// All windows are drawn by one thread. Tests run side by side, each with its own.
     static LOOK: Cell<Look> = const { Cell::new(Look::Jarvis) };
     static FLAT: Cell<bool> = const { Cell::new(false) };
+    static FLAT_CLAWD: Cell<bool> = const { Cell::new(false) };
 }
 
 fn now() -> &'static Palette {
@@ -398,6 +399,15 @@ pub fn flat() -> bool {
 
 pub fn set_flat(flat: bool) {
     FLAT.set(flat);
+}
+
+/// Whether Clawd is drawn flat, as in the terminal, instead of as solid boxes.
+pub fn flat_clawd() -> bool {
+    FLAT_CLAWD.get()
+}
+
+pub fn set_flat_clawd(flat: bool) {
+    FLAT_CLAWD.set(flat);
 }
 
 /// The colours by name, for the phone app.

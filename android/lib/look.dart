@@ -122,6 +122,9 @@ extension Dressed on BuildContext {
 /// Jarvis as flat shapes instead of in 3D.
 final flatJarvis = ValueNotifier(false);
 
+/// Clawd flat, as in the terminal, instead of in 3D.
+final flatClawd = ValueNotifier(false);
+
 /// Jarvis, Clawd or Cyber, who show what Claude does.
 class Figure extends StatefulWidget {
   const Figure({super.key, required this.mood, required this.size});
@@ -192,7 +195,7 @@ class _FigureState extends State<Figure> with SingleTickerProviderStateMixin {
 }
 
 class _Painter extends CustomPainter {
-  _Painter(this.life, this.skin, this.mood, this.time, this.pixels) : super(repaint: Listenable.merge([time, flatJarvis]));
+  _Painter(this.life, this.skin, this.mood, this.time, this.pixels) : super(repaint: Listenable.merge([time, flatJarvis, flatClawd]));
   final Pointer<Void> life;
   final Skin skin;
   final String mood;
@@ -201,7 +204,7 @@ class _Painter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final all = Native.it.figure(life, skin.look == Look.jarvis && flatJarvis.value ? 'flat' : skin.look.name, mood, time.value, size.width, pixels);
+    final all = Native.it.figure(life, skin.look == Look.jarvis && flatJarvis.value ? 'flat' : skin.terminal && flatClawd.value ? 'blocks' : skin.look.name, mood, time.value, size.width, pixels);
     final bytes = all.buffer, reals = Float32List.view(bytes);
     var at = 1;
     // First what covers, then what only adds light.

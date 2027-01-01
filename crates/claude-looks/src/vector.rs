@@ -161,6 +161,18 @@ impl Drawing {
         self.sheet(4, all.into_iter());
     }
 
+    /// Light along these points, that gets less to both sides.
+    pub fn path_halo(&mut self, points: &[(Pos2, Color32)], wide: f32) {
+        let last = points.len().saturating_sub(1);
+        let all: Vec<_> = (points.iter().enumerate())
+            .flat_map(|(n, (p, color))| {
+                let way = (points[(n + 1).min(last)].0 - points[n.saturating_sub(1)].0).normalized().rot90();
+                FADING.map(|(off, s)| (*p + way * off * wide / 2.0, color.gamma_multiply(s)))
+            })
+            .collect();
+        self.sheet(FADING.len(), all.into_iter());
+    }
+
     /// What lies within these corners, and gets the colour of its middle there.
     pub fn plate(&mut self, middle: (Pos2, Color32), corners: &[(Pos2, Color32)]) {
         let first = self.mesh.vertices.len() as u32;

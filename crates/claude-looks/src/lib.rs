@@ -1,5 +1,6 @@
 //! The looks of Claude HUD, for the desktop and the phone.
 
+pub mod boxes;
 pub mod clawd;
 pub mod face;
 pub mod hologram;

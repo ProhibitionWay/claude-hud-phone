@@ -637,16 +637,19 @@ impl Open {
 /// One port for several who may come in, each with a [`Line`] of their own. It listens only on the addresses it is given.
 pub struct Port {
     open: Arc<Open>,
+    /// One for each place it listens at.
+    listeners: Vec<thread::JoinHandle<()>>,
 }
 
 impl Port {
     pub fn open(places: &[IpAddr], port: u16) -> Port {
         let open = Arc::new(Open::default());
-        for place in places.iter().copied() {
+        let listen = |place| {
             let open = open.clone();
-            thread::spawn(move || open.listen(place, port));
-        }
-        Port { open }
+            thread::spawn(move || open.listen(place, port))
+        };
+        let listeners = places.iter().copied().map(listen).collect();
+        Port { open, listeners }
     }
 
     /// Also over a relay, for those who can't come to the port.
@@ -698,6 +701,10 @@ impl Port {
 impl Drop for Port {
     fn drop(&mut self) {
         self.open.stop.store(true, Ordering::Relaxed);
+        // The ports are free when this returns: an app that hangs while it ends would else keep them for good.
+        for listener in self.listeners.drain(..) {
+            let _ = listener.join();
+        }
     }
 }
 
@@ -936,6 +943,19 @@ mod tests {
             assert!(Instant::now() < end, "no news");
             thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn a_closed_port_is_free_at_once() {
+        let at = free();
+        let port = Port::open(&[Ipv4Addr::LOCALHOST.into()], at);
+        let end = Instant::now() + Duration::from_secs(5);
+        while TcpStream::connect(("127.0.0.1", at)).is_err() {
+            assert!(Instant::now() < end, "it never listened");
+            thread::sleep(Duration::from_millis(20));
+        }
+        drop(port);
+        TcpListener::bind(("127.0.0.1", at)).expect("still taken");
     }
 
     fn free() -> u16 {

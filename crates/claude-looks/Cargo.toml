@@ -11,3 +11,5 @@ serde_json = { version = "1.0.157", features = ["preserve_order"] }
 
 [dev-dependencies]
 png = "0.18"
+# The pictures of `examples/preview.rs` have letters.
+egui = { version = "0.38.1", features = ["default_fonts"] }

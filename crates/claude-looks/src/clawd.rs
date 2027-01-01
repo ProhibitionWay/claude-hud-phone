@@ -3,6 +3,7 @@
 
 use crate::{
     Sign,
+    boxes::{Solid, View},
     jarvis::{self, Mood},
     season::{self, noise},
     theme,
@@ -57,34 +58,42 @@ impl Pose {
     }
 }
 
-/// The parts, and whether each is an eye.
-fn blocks(p: &Pose) -> Vec<(Rect, bool)> {
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Part {
+    Body,
+    Arm,
+    /// From left to right.
+    Foot(usize),
+    Eye,
+}
+
+fn blocks(p: &Pose) -> Vec<(Rect, Part)> {
     let block =
-        |x: f32, y: f32, w: f32, h: f32, eye| (Rect::from_min_size(p.at.to_pos2() + vec2(x, y), vec2(w, h)), eye);
+        |x: f32, y: f32, w: f32, h: f32, part| (Rect::from_min_size(p.at.to_pos2() + vec2(x, y), vec2(w, h)), part);
     let tall = 8.0 * p.high;
     let up = |share: f32| -2.0 - tall * share;
     let mut all = vec![
-        block(-6.5, up(1.0), 13.0, tall, false),
-        block(-8.5, up(0.5) - p.arms[0], 2.0, 2.0 * p.high, false),
-        block(6.5, up(0.5) - p.arms[1], 2.0, 2.0 * p.high, false),
+        block(-6.5, up(1.0), 13.0, tall, Part::Body),
+        block(-8.5, up(0.5) - p.arms[0], 2.0, 2.0 * p.high, Part::Arm),
+        block(6.5, up(0.5) - p.arms[1], 2.0, 2.0 * p.high, Part::Arm),
     ];
-    for (x, up) in [-6.5, -4.5, 3.5, 5.5].into_iter().zip(p.feet) {
+    for (n, (x, up)) in [-6.5, -4.5, 3.5, 5.5].into_iter().zip(p.feet).enumerate() {
         if up < 1.0 {
-            all.push(block(x, -2.0, 1.0, 2.0 * (1.0 - up), false));
+            all.push(block(x, -2.0, 1.0, 2.0 * (1.0 - up), Part::Foot(n)));
         }
     }
     let (x, y) = (p.eyes.x.clamp(-1.5, 1.5), p.eyes.y.clamp(-1.0, 1.5));
     for eye in [-4.5, 3.5] {
         let (y, high) = if p.shut { (up(0.75) + 1.0, 0.5) } else { (up(0.75) + y, 2.0 * p.high) };
-        all.push(block(eye + x, y, 1.0, high, true));
+        all.push(block(eye + x, y, 1.0, high, Part::Eye));
     }
     all
 }
 
 /// Draws with the feet at `feet`, on whole pixels of the screen, so that no line shows between the parts.
 fn draw(paint: &Painter, feet: Pos2, unit: f32, pose: &Pose, light: f32) {
-    for (r, eye) in blocks(pose) {
-        let color = if eye { theme::deep() } else { theme::accent() };
+    for (r, part) in blocks(pose) {
+        let color = if part == Part::Eye { theme::deep() } else { theme::accent() };
         fill(paint, feet, unit, r, color.gamma_multiply(light));
     }
 }
@@ -102,6 +111,122 @@ fn placed(feet: Pos2, unit: f32, r: Rect, pixel: f32) -> Rect {
     Rect::from_min_max(on(r.min), on(r.max))
 }
 
+/// How far one sees Clawd from the side and from above in 3D, in parts of a whole turn.
+pub const SIDE: f32 = -0.083;
+pub const ABOVE: f32 = 0.045;
+/// Seen from there it needs a little more room.
+const LESS: f32 = 0.94;
+/// Asleep it is darker.
+const ASLEEP: f32 = 0.6;
+
+/// The same blocks with a depth. `small`: how big it is, and `at` where its feet are.
+fn body(all: &mut Vec<Solid>, pose: &Pose, (at, small): ([f32; 3], f32), light: f32) {
+    for (r, part) in blocks(pose) {
+        let (back, front) = match part {
+            Part::Body => (-3.25, 3.25),
+            Part::Arm => (-0.6, 1.6),
+            // The outer ones are in front, so that it walks as an animal with four feet does.
+            Part::Foot(0 | 3) => (1.6, 2.8),
+            Part::Foot(_) => (-2.8, -1.6),
+            Part::Eye => (3.25, 3.6),
+        };
+        let color = if part == Part::Eye { theme::deep() } else { theme::deep().lerp_to_gamma(theme::accent(), light) };
+        let place = |v: [f32; 3]| std::array::from_fn(|k| at[k] + small * v[k]);
+        all.push(Solid { min: place([r.min.x, -r.max.y, back]), max: place([r.max.x, -r.min.y, front]), color });
+    }
+}
+
+/// How deep a thing is, and where: in the hand, on the floor in front, or on the thing before it.
+fn with_depth(all: &[Solid], r: Rect, mood: Mood) -> (f32, f32) {
+    let on = all.iter().rev().find(|s| {
+        let under = Rect::from_min_max(pos2(s.min[0], -s.max[1]), pos2(s.max[0], -s.min[1]));
+        under.shrink(0.01).intersects(r.shrink(0.01))
+    });
+    if let Some(on) = on {
+        return (on.max[2], on.max[2] + 0.3);
+    }
+    let (least, most) = (r.width().min(r.height()), r.width().max(r.height()));
+    match mood {
+        // What presses is as deep as what it presses.
+        Mood::Compacting => {
+            if r.width() > 4.0 {
+                (-3.6, 3.6)
+            } else {
+                (-1.0, 1.0)
+            }
+        }
+        // The floor is in front of the feet.
+        _ if r.min.y > -1.5 => (3.7, 3.7 + if most > 4.0 { 3.0 } else { least.clamp(1.0, 3.0) }),
+        // A page is thin.
+        _ if least > 4.0 => (2.4, 3.0),
+        _ => (2.7 - least.min(3.0) / 2.0, 2.7 + least.min(3.0) / 2.0),
+    }
+}
+
+/// Clawd in 3D and all that belongs to it. What is written is given back.
+fn solid(
+    mesh: &mut Mesh,
+    (feet, unit, pixel): (Pos2, f32, f32),
+    mood: Mood,
+    pose: &Pose,
+    things: &[Thing],
+    light: f32,
+) -> Vec<Sign> {
+    let view = View::new(feet, unit * LESS, (SIDE, ABOVE));
+    let (mut all, mut own, mut signs) = (Vec::new(), Vec::new(), Vec::new());
+    body(&mut all, pose, ([0.0; 3], 1.0), if mood == Mood::Offline { ASLEEP } else { 1.0 });
+    for thing in things {
+        match thing {
+            Thing::Block(r, tone) => {
+                let (back, front) = with_depth(&own, *r, mood);
+                own.push(Solid {
+                    min: [r.min.x, -r.max.y, back],
+                    max: [r.max.x, -r.min.y, front],
+                    color: tone.color(),
+                });
+            }
+            // In front of the big one.
+            Thing::Small(p) => {
+                body(&mut all, &Pose { at: Vec2::ZERO, ..*p }, ([p.at.x, 2.8 - p.at.y, 4.7], SMALL), 1.0);
+            }
+            // Some of them behind each other, the last one bright.
+            Thing::Sign(at, text, tone) => signs.extend((0..4).rev().map(|n| {
+                let color = theme::deep().lerp_to_gamma(tone.color(), if n == 0 { 1.0 } else { 0.5 });
+                (view.see([at.x, -at.y, 2.7 - 0.4 * n as f32]), *text, color)
+            })),
+        }
+    }
+    all.extend(own);
+    view.draw(mesh, &all, 1.0 / pixel, light);
+    signs
+}
+
+/// Clawd on screen with all that belongs to it, in 3D or flat.
+fn stand(paint: &Painter, feet: Pos2, unit: f32, mood: Mood, (pose, things): (&Pose, &[Thing]), light: f32) {
+    if !theme::flat_clawd() {
+        let mut mesh = Mesh::default();
+        let signs = solid(&mut mesh, (feet, unit, paint.ctx().pixels_per_point()), mood, pose, things, light);
+        paint.add(mesh);
+        for (at, text, color) in signs {
+            paint.text(at, Align2::CENTER_CENTER, text, FontId::monospace(17.0), color);
+        }
+        return;
+    }
+    draw(paint, feet, unit, pose, if mood == Mood::Offline { ASLEEP * light } else { light });
+    for thing in things {
+        match thing {
+            Thing::Block(r, tone) => fill(paint, feet, unit, *r, tone.color()),
+            Thing::Sign(at, text, tone) => {
+                paint.text(feet + *at * unit, Align2::CENTER_CENTER, text, FontId::monospace(17.0), tone.color());
+            }
+            Thing::Small(pose) => {
+                let at = feet + pose.at * unit;
+                draw(paint, at, unit * SMALL, &Pose { at: Vec2::ZERO, ..*pose }, 1.0);
+            }
+        }
+    }
+}
+
 /// How Clawd stands at `t` when nobody plays with it, and with what.
 fn scene(mood: Mood, t: f32) -> (Pose, Vec<Thing>) {
     match game(t) {
@@ -115,14 +240,18 @@ pub fn picture(mood: Mood, t: f32, place: Rect, pixels_per_point: f32) -> (Mesh,
     let unit = place.width() / PLACE.y * UNIT;
     let feet = place.center() + vec2(0.0, FEET * unit);
     let (mut mesh, mut signs) = (Mesh::default(), Vec::new());
+    let (pose, things) = scene(mood, t);
+    if !theme::flat_clawd() {
+        signs = solid(&mut mesh, (feet, unit, pixels_per_point), mood, &pose, &things, 1.0);
+        return (mesh, signs);
+    }
     let mut stand = |feet: Pos2, unit: f32, pose: &Pose, light: f32| {
-        for (r, eye) in blocks(pose) {
-            let color = if eye { theme::deep() } else { theme::accent() };
+        for (r, part) in blocks(pose) {
+            let color = if part == Part::Eye { theme::deep() } else { theme::accent() };
             mesh.add_colored_rect(placed(feet, unit, r, pixels_per_point), color.gamma_multiply(light));
         }
     };
-    let (pose, things) = scene(mood, t);
-    stand(feet, unit, &pose, if mood == Mood::Offline { 0.6 } else { 1.0 });
+    stand(feet, unit, &pose, if mood == Mood::Offline { ASLEEP } else { 1.0 });
     for thing in &things {
         if let Thing::Small(pose) = thing {
             stand(feet + pose.at * unit, unit * SMALL, &Pose { at: Vec2::ZERO, ..*pose }, 1.0);
@@ -539,19 +668,7 @@ pub fn show(ui: &mut Ui, mood: Mood, more: &str, light: f32) -> Rect {
             (pose, things)
         }
     };
-    draw(&paint, feet, UNIT, &pose, if mood == Mood::Offline { 0.6 } else { 1.0 });
-    for thing in things {
-        match thing {
-            Thing::Block(r, tone) => fill(&paint, feet, UNIT, r, tone.color()),
-            Thing::Sign(at, text, tone) => {
-                paint.text(feet + at * UNIT, Align2::CENTER_CENTER, text, FontId::monospace(17.0), tone.color());
-            }
-            Thing::Small(pose) => {
-                let at = feet + pose.at * UNIT;
-                draw(&paint, at, UNIT * SMALL, &Pose { at: Vec2::ZERO, ..pose }, 1.0);
-            }
-        }
-    }
+    stand(&paint, feet, UNIT, mood, (&pose, &things), 1.0);
     place
 }
 
@@ -588,7 +705,8 @@ pub fn start(ui: &Ui, t: f32, stays: bool) {
     fall(ui, ui.painter(), light);
     let (unit, feet) = big(room);
     let (off, pose) = walk_in(t);
-    draw(ui.painter(), feet + vec2(off * (room.width() / 2.0 + 10.0 * unit), 0.0), unit, &pose, light);
+    let at = feet + vec2(off * (room.width() / 2.0 + 10.0 * unit), 0.0);
+    stand(ui.painter(), at, unit, Mood::Idle, (&pose, &[]), light);
     let letters = ((t - 0.55) / 0.012).max(0.0) as usize;
     let font = FontId::monospace(unit * 1.8);
     // All of it has its place from the first letter on.
@@ -629,12 +747,12 @@ pub fn land(ui: &Ui, paint: &Painter, room: Rect, t: f32, place: Option<Rect>) {
     fall(ui, paint, 1.0 - t);
     let (unit, from) = big(room);
     let Some(place) = place else {
-        return draw(paint, from, unit, &walk_in(1.0).1, 1.0 - (t / 0.5).min(1.0));
+        return stand(paint, from, unit, Mood::Idle, (&walk_in(1.0).1, &[]), 1.0 - (t / 0.5).min(1.0));
     };
     let to = place.center() + vec2(0.0, FEET * UNIT);
     let (s, high, pose) = jump_down(t);
     let at = from + (to - from) * s - vec2(0.0, high * room.height() * 0.18);
-    draw(paint, at, unit + (UNIT - unit) * s, &pose, 1.0);
+    stand(paint, at, unit + (UNIT - unit) * s, Mood::Idle, (&pose, &[]), 1.0);
 }
 
 #[cfg(test)]
@@ -660,7 +778,7 @@ mod tests {
                 for (n, theirs) in four(c).into_iter().enumerate() {
                     let (x, y) = (column * 2 + n % 2, row * 2 + n / 2);
                     let at = pos2(x as f32 - 9.0, y as f32 * 2.0 - 9.0);
-                    let ours = all.iter().rfind(|b| b.0.contains(at)).is_some_and(|b| !b.1);
+                    let ours = all.iter().rfind(|b| b.0.contains(at)).is_some_and(|b| b.1 != Part::Eye);
                     assert_eq!(ours, theirs, "pixel {x} {y}");
                 }
             }
@@ -688,6 +806,24 @@ mod tests {
                 });
                 for r in own.chain(with) {
                     assert!(place.contains_rect(r), "{mood:?} at {t}: {r:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn in_3d_it_stays_in_its_place_too() {
+        let place = Rect::from_min_size(Pos2::ZERO, PLACE);
+        for mood in Mood::ALL {
+            for t in (0..400).map(|n| n as f32 * 0.05) {
+                let (pose, things) = act(mood, t);
+                let mut mesh = Mesh::default();
+                let feet = place.center() + vec2(0.0, FEET * UNIT);
+                let signs = solid(&mut mesh, (feet, UNIT, 1.0), mood, &pose, &things, 1.0);
+                assert!(mesh.is_valid() && mesh.vertices.len() < 65_536);
+                let all = mesh.vertices.iter().map(|v| v.pos).chain(signs.iter().map(|s| s.0));
+                for at in all {
+                    assert!(place.expand(4.0).contains(at), "{mood:?} at {t}: {at:?}");
                 }
             }
         }

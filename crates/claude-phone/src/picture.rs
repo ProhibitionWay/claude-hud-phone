@@ -102,9 +102,12 @@ pub unsafe extern "C" fn phone_figure(
     let name = unsafe { text(mood) };
     let mood = Mood::ALL.into_iter().find(|m| format!("{m:?}") == name).unwrap_or(Mood::Offline);
     // "flat" is Jarvis as he was before he was made of light in space.
-    theme::set_flat(unsafe { text(look) } == "flat");
-    let (mesh, signs) =
-        figure(unsafe { life.as_mut() }, theme::Look::read(unsafe { text(look) }), mood, t, size, pixels.max(0.5));
+    let look = unsafe { text(look) };
+    theme::set_flat(look == "flat");
+    // And "blocks" is Clawd as in the terminal.
+    theme::set_flat_clawd(look == "blocks");
+    let look = if look == "blocks" { theme::Look::Terminal } else { theme::Look::read(look) };
+    let (mesh, signs) = figure(unsafe { life.as_mut() }, look, mood, t, size, pixels.max(0.5));
     Box::into_raw(written(&mesh, &signs).into_boxed_slice()).cast()
 }
 
@@ -125,7 +128,7 @@ mod tests {
     #[test]
     fn a_picture_can_be_read_again() {
         let life = phone_life();
-        for look in [c"jarvis", c"flat", c"terminal", c"night"] {
+        for look in [c"jarvis", c"flat", c"terminal", c"blocks", c"night"] {
             let raw = unsafe { phone_figure(life, look.as_ptr(), c"Asking".as_ptr(), 1.0, 116.0, 3.0) };
             let all = unsafe { std::slice::from_raw_parts(raw, *raw as usize) };
             let mut at = 1;

@@ -49,6 +49,11 @@ impl Pose {
     pub fn of(&self, v: Vec3) -> Vec3 {
         self.0.map(|row| dot(row, v))
     }
+
+    /// Undoes `of`.
+    pub fn back(&self, v: Vec3) -> Vec3 {
+        std::array::from_fn(|k| (0..3).map(|row| self.0[row][k] * v[row]).sum())
+    }
 }
 
 /// A number from 0 to 1 that is always the same for this `n`.
@@ -82,7 +87,12 @@ impl Space {
                 (at, shine(color, light))
             })
             .collect();
-        d.path(&seen, wide * self.size);
+        // Light around a line: small it looks the same with hard edges, and needs fewer points.
+        if wide > 0.1 && self.size > 80.0 {
+            d.path_halo(&seen, 1.6 * wide * self.size);
+        } else {
+            d.path(&seen, wide * self.size);
+        }
     }
 
     /// Part of a circle around the third axis of `pose`; `at`: its radius, and how far along that axis.
