@@ -357,7 +357,7 @@ class Settings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([pc.look, pc.lock, pc.stay, pc.reach, pc.hub, pc.pcs, flatJarvis, flatClawd, pc.updates.on, pc.updates.every, pc.updates.found, pc.updates.says, pc.updates.busy, pc.tab]),
+    listenable: Listenable.merge([pc.look, pc.lock, pc.stay, pc.reach, pc.hub, pc.pcs, flatJarvis, flatClawd, flatCyber, pc.updates.on, pc.updates.every, pc.updates.found, pc.updates.says, pc.updates.busy, pc.tab]),
     builder: (context, _) {
       final s = context.skin;
       final there = pc.reach.value == Reach.there;
@@ -392,6 +392,14 @@ class Settings extends StatelessWidget {
               child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 6, children: [
                 for (final flat in const [false, true])
                   Expanded(child: Press(flat ? 'Clawd in 2D' : 'Clawd in 3D', () => pc.flatClawdWith(flat), on: flatClawd.value == flat, small: true)),
+              ]),
+            ),
+          if (pc.look.value == Look.night)
+            SizedBox(
+              height: 44,
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 6, children: [
+                for (final flat in const [false, true])
+                  Expanded(child: Press(flat ? 'Cyber in 2D' : 'Cyber in 3D', () => pc.flatCyberWith(flat), on: flatCyber.value == flat, small: true)),
               ]),
             ),
           title(pc.pcs.value.length > 1 ? 'PCS' : 'PC'),

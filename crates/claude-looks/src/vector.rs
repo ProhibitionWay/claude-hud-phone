@@ -26,12 +26,17 @@ pub fn shine(c: Color32, strength: f32) -> Color32 {
 }
 
 impl Drawing {
+    /// How wide one pixel of the screen is.
+    pub fn soft(&self) -> f32 {
+        self.soft
+    }
+
     pub fn new(pixels_per_point: f32) -> Self {
         Self { mesh: Mesh::default(), soft: 1.0 / pixels_per_point }
     }
 
     /// Rows of `columns` points each, filled in between.
-    fn sheet(&mut self, columns: usize, points: impl Iterator<Item = (Pos2, Color32)>) {
+    pub fn sheet(&mut self, columns: usize, points: impl Iterator<Item = (Pos2, Color32)>) {
         let first = self.mesh.vertices.len();
         for (at, color) in points {
             self.mesh.colored_vertex(at, color);

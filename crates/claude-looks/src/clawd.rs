@@ -6,10 +6,15 @@ use crate::{
     boxes::{Solid, View},
     jarvis::{self, Mood},
     season::{self, noise},
+    states::States,
     theme,
 };
 use egui::{Align2, Color32, FontId, Mesh, Painter, Pos2, Rect, Ui, Vec2, pos2, vec2};
-use std::{f32::consts::TAU, time::Duration};
+use std::{
+    f32::consts::TAU,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 /// As Claude 2.1.357 draws it. Each character is two pixels wide and two high, and a pixel is twice as high as wide.
 /// `blocks` is the same shape, taken apart to move.
@@ -163,36 +168,50 @@ fn with_depth(all: &[Solid], r: Rect, mood: Mood) -> (f32, f32) {
     }
 }
 
-/// Clawd in 3D and all that belongs to it. What is written is given back.
+/// A thing, the state it belongs to, and how big it is: less than 1 while it comes or goes.
+type Held = (Thing, Mood, f32);
+
+fn held(mood: Mood, things: &[Thing]) -> Vec<Held> {
+    things.iter().map(|t| (*t, mood, 1.0)).collect()
+}
+
+/// Clawd in 3D and all that belongs to it. What is written is given back. `awake`: 1, less asleep.
 fn solid(
     mesh: &mut Mesh,
     (feet, unit, pixel): (Pos2, f32, f32),
-    mood: Mood,
     pose: &Pose,
-    things: &[Thing],
-    light: f32,
+    things: &[Held],
+    (awake, light): (f32, f32),
 ) -> Vec<Sign> {
     let view = View::new(feet, unit * LESS, (SIDE, ABOVE));
     let (mut all, mut own, mut signs) = (Vec::new(), Vec::new(), Vec::new());
-    body(&mut all, pose, ([0.0; 3], 1.0), if mood == Mood::Offline { ASLEEP } else { 1.0 });
-    for thing in things {
+    // Each state's blocks as if they were whole: how deep one is comes from those under it.
+    let mut whole: Vec<(Mood, Vec<Solid>)> = Vec::new();
+    body(&mut all, pose, ([0.0; 3], 1.0), awake);
+    for &(thing, mood, size) in things {
         match thing {
             Thing::Block(r, tone) => {
-                let (back, front) = with_depth(&own, *r, mood);
-                own.push(Solid {
-                    min: [r.min.x, -r.max.y, back],
-                    max: [r.max.x, -r.min.y, front],
-                    color: tone.color(),
-                });
+                if whole.last().is_none_or(|w| w.0 != mood) {
+                    whole.push((mood, Vec::new()));
+                }
+                let mine = &mut whole.last_mut().expect("just made").1;
+                let (back, front) = with_depth(mine, r, mood);
+                let full =
+                    Solid { min: [r.min.x, -r.max.y, back], max: [r.max.x, -r.min.y, front], color: tone.color() };
+                mine.push(full);
+                // It grows from its middle, and shrinks into it.
+                let mid: [f32; 3] = std::array::from_fn(|k| (full.min[k] + full.max[k]) / 2.0);
+                let near = |v: [f32; 3]| std::array::from_fn(|k| mid[k] + (v[k] - mid[k]) * size);
+                own.push(Solid { min: near(full.min), max: near(full.max), color: full.color });
             }
             // In front of the big one.
             Thing::Small(p) => {
-                body(&mut all, &Pose { at: Vec2::ZERO, ..*p }, ([p.at.x, 2.8 - p.at.y, 4.7], SMALL), 1.0);
+                body(&mut all, &Pose { at: Vec2::ZERO, ..p }, ([p.at.x, 2.8 - p.at.y, 4.7], SMALL * size), 1.0);
             }
             // Some of them behind each other, the last one bright.
             Thing::Sign(at, text, tone) => signs.extend((0..4).rev().map(|n| {
                 let color = theme::deep().lerp_to_gamma(tone.color(), if n == 0 { 1.0 } else { 0.5 });
-                (view.see([at.x, -at.y, 2.7 - 0.4 * n as f32]), *text, color)
+                (view.see([at.x, -at.y, 2.7 - 0.4 * n as f32]), text, color.gamma_multiply(size))
             })),
         }
     }
@@ -201,15 +220,91 @@ fn solid(
     signs
 }
 
+impl Pose {
+    /// On the way from this one to `to`, `s` of it gone.
+    fn mixed(self, to: Pose, s: f32) -> Pose {
+        let mix = |a: f32, b: f32| a + (b - a) * s;
+        Pose {
+            at: self.at + (to.at - self.at) * s,
+            eyes: self.eyes + (to.eyes - self.eyes) * s,
+            shut: if s > 0.5 { to.shut } else { self.shut },
+            arms: std::array::from_fn(|k| mix(self.arms[k], to.arms[k])),
+            feet: std::array::from_fn(|k| mix(self.feet[k], to.feet[k])),
+            high: mix(self.high, to.high),
+        }
+    }
+}
+
+/// Clawd from picture to picture: in 3D it moves over from one state into the next, and what belongs to the old one shrinks
+/// away before the new one's things grow. Flat it changes at once.
+#[derive(Default)]
+pub struct Life {
+    states: States,
+}
+
+impl Life {
+    /// Is it still on its way from one state to another?
+    pub fn moves(&self) -> bool {
+        !theme::flat_clawd() && self.states.moves()
+    }
+
+    /// How it stands at `t` by now, with what, and how awake it is. `eyes`: where it looks at rest.
+    fn scene(&self, t: f32, eyes: Option<Vec2>) -> Option<(Pose, Vec<Held>, f32)> {
+        let shares: Vec<_> = self.states.shares().collect();
+        // The things of a state go in the first half of the way out of it, and come in the second half of the way in.
+        let half = |x: f32| {
+            let x = x.clamp(0.0, 1.0);
+            x * x * (3.0 - 2.0 * x)
+        };
+        let (mut pose, mut awake, mut things) = (None::<Pose>, 1.0, Vec::new());
+        for (n, &(mood, share)) in shares.iter().enumerate() {
+            let (mut now, mine) = scene(mood, t);
+            if mood == Mood::Idle && game(t).is_none() {
+                now.eyes = eyes.unwrap_or(now.eyes);
+            }
+            let light = if mood == Mood::Offline { ASLEEP } else { 1.0 };
+            awake = if n == 0 { light } else { awake + (light - awake) * share };
+            pose = Some(pose.map_or(now, |p| p.mixed(now, share)));
+            let come = if n == 0 { 1.0 } else { half(2.0 * share - 1.0) };
+            let size = shares[n + 1..].iter().fold(come, |size, next| size * (1.0 - half(2.0 * next.1)));
+            if size > 0.0 {
+                things.extend(mine.into_iter().map(|thing| (thing, mood, size)));
+            }
+        }
+        pose.map(|p| (p, things, awake))
+    }
+
+    /// The next picture for the phone app, as `picture` gives it.
+    pub fn picture(&mut self, mood: Mood, t: f32, place: Rect, pixels_per_point: f32) -> (Mesh, Vec<Sign>) {
+        self.states.go(mood, t);
+        match self.scene(t, None) {
+            Some((pose, things, awake)) if !theme::flat_clawd() => {
+                let unit = place.width() / PLACE.y * UNIT;
+                let feet = place.center() + vec2(0.0, FEET * unit);
+                let mut mesh = Mesh::default();
+                let signs = solid(&mut mesh, (feet, unit, pixels_per_point), &pose, &things, (awake, 1.0));
+                (mesh, signs)
+            }
+            _ => picture(mood, t, place, pixels_per_point),
+        }
+    }
+}
+
+/// Clawd in 3D on the screen.
+fn show_solid(paint: &Painter, feet: Pos2, unit: f32, pose: &Pose, things: &[Held], light: (f32, f32)) {
+    let mut mesh = Mesh::default();
+    let signs = solid(&mut mesh, (feet, unit, paint.ctx().pixels_per_point()), pose, things, light);
+    paint.add(mesh);
+    for (at, text, color) in signs {
+        paint.text(at, Align2::CENTER_CENTER, text, FontId::monospace(17.0), color);
+    }
+}
+
 /// Clawd on screen with all that belongs to it, in 3D or flat.
 fn stand(paint: &Painter, feet: Pos2, unit: f32, mood: Mood, (pose, things): (&Pose, &[Thing]), light: f32) {
     if !theme::flat_clawd() {
-        let mut mesh = Mesh::default();
-        let signs = solid(&mut mesh, (feet, unit, paint.ctx().pixels_per_point()), mood, pose, things, light);
-        paint.add(mesh);
-        for (at, text, color) in signs {
-            paint.text(at, Align2::CENTER_CENTER, text, FontId::monospace(17.0), color);
-        }
+        let awake = if mood == Mood::Offline { ASLEEP } else { 1.0 };
+        show_solid(paint, feet, unit, pose, &held(mood, things), (awake, light));
         return;
     }
     draw(paint, feet, unit, pose, if mood == Mood::Offline { ASLEEP * light } else { light });
@@ -242,7 +337,8 @@ pub fn picture(mood: Mood, t: f32, place: Rect, pixels_per_point: f32) -> (Mesh,
     let (mut mesh, mut signs) = (Mesh::default(), Vec::new());
     let (pose, things) = scene(mood, t);
     if !theme::flat_clawd() {
-        signs = solid(&mut mesh, (feet, unit, pixels_per_point), mood, &pose, &things, 1.0);
+        let awake = if mood == Mood::Offline { ASLEEP } else { 1.0 };
+        signs = solid(&mut mesh, (feet, unit, pixels_per_point), &pose, &held(mood, &things), (awake, 1.0));
         return (mesh, signs);
     }
     let mut stand = |feet: Pos2, unit: f32, pose: &Pose, light: f32| {
@@ -655,20 +751,27 @@ pub fn show(ui: &mut Ui, mood: Mood, more: &str, light: f32) -> Rect {
     cat.step(ui.input(|i| i.stable_dt).min(0.1), seen.map(|m| m - body), room);
     ui.data_mut(|d| d.insert_temp(id, cat));
 
-    let (pose, things) = match (cat.pose(), mood) {
-        (Some(pose), _) => {
-            ui.ctx().request_repaint();
-            (pose, Vec::new())
+    let id = egui::Id::unique(("clawd", ui.ctx().viewport_id()));
+    let life = ui.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<Life>>>(id).clone());
+    let mut life = life.lock().unwrap_or_else(|e| e.into_inner());
+    life.states.go(mood, t);
+    // Also on the way to a state in which nothing moves.
+    if life.moves() {
+        ui.ctx().request_repaint_after(Duration::from_secs_f32(if focused { 1.0 } else { 2.0 } / (2.0 * RATE)));
+    }
+    let eyes = mouse.map_or(Vec2::ZERO, |m| (m - body) / 90.0);
+    if let Some(pose) = cat.pose() {
+        ui.ctx().request_repaint();
+        stand(&paint, feet, UNIT, mood, (&pose, &[]), 1.0);
+    } else if let Some((pose, things, awake)) = life.scene(t, Some(eyes)).filter(|_| !theme::flat_clawd()) {
+        show_solid(&paint, feet, UNIT, &pose, &things, (awake, 1.0));
+    } else {
+        let (mut pose, things) = scene(mood, t);
+        if mood == Mood::Idle && game(t).is_none() {
+            pose.eyes = eyes;
         }
-        (None, _) => {
-            let (mut pose, things) = scene(mood, t);
-            if mood == Mood::Idle && game(t).is_none() {
-                pose.eyes = mouse.map_or(Vec2::ZERO, |m| (m - body) / 90.0);
-            }
-            (pose, things)
-        }
-    };
-    stand(&paint, feet, UNIT, mood, (&pose, &things), 1.0);
+        stand(&paint, feet, UNIT, mood, (&pose, &things), 1.0);
+    }
     place
 }
 
@@ -819,7 +922,7 @@ mod tests {
                 let (pose, things) = act(mood, t);
                 let mut mesh = Mesh::default();
                 let feet = place.center() + vec2(0.0, FEET * UNIT);
-                let signs = solid(&mut mesh, (feet, UNIT, 1.0), mood, &pose, &things, 1.0);
+                let signs = solid(&mut mesh, (feet, UNIT, 1.0), &pose, &held(mood, &things), (1.0, 1.0));
                 assert!(mesh.is_valid() && mesh.vertices.len() < 65_536);
                 let all = mesh.vertices.iter().map(|v| v.pos).chain(signs.iter().map(|s| s.0));
                 for at in all {

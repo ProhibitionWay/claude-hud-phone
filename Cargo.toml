@@ -3,10 +3,14 @@ resolver = "3"
 members = ["crates/claude-line", "crates/claude-looks", "crates/claude-phone"]
 
 [workspace.package]
-version = "0.99.1"
+version = "0.104.0"
 edition = "2024"
 publish = false
 
 # Our code builds fast, the libraries run fast.
 [profile.dev.package."*"]
+opt-level = 2
+
+# Her picture is tens of thousands of points: too slow to test unoptimised.
+[profile.dev.package.claude-looks]
 opt-level = 2

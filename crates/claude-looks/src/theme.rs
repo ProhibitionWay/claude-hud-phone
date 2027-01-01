@@ -211,6 +211,7 @@ thread_local! {
     static LOOK: Cell<Look> = const { Cell::new(Look::Jarvis) };
     static FLAT: Cell<bool> = const { Cell::new(false) };
     static FLAT_CLAWD: Cell<bool> = const { Cell::new(false) };
+    static FLAT_CYBER: Cell<bool> = const { Cell::new(false) };
 }
 
 fn now() -> &'static Palette {
@@ -408,6 +409,15 @@ pub fn flat_clawd() -> bool {
 
 pub fn set_flat_clawd(flat: bool) {
     FLAT_CLAWD.set(flat);
+}
+
+/// Whether the woman of "Night City" is drawn flat, as an illustration, instead of with depth.
+pub fn flat_cyber() -> bool {
+    FLAT_CYBER.get()
+}
+
+pub fn set_flat_cyber(flat: bool) {
+    FLAT_CYBER.set(flat);
 }
 
 /// The colours by name, for the phone app.

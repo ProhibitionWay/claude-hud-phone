@@ -174,6 +174,7 @@ class Pc {
     look.value = ownLook ?? Look.read(await store.read('pc_look')) ?? Look.jarvis;
     flatJarvis.value = await store.read('jarvis') == 'flat';
     flatClawd.value = await store.read('clawd') == 'flat';
+    flatCyber.value = await store.read('cyber') == 'flat';
     chatsShut.value = await store.read('chats') == 'shut';
     newsSeen.value = int.tryParse(await store.read('news') ?? '') ?? 0;
     lock.value = await store.read('lock') != 'off';
@@ -211,6 +212,11 @@ class Pc {
   void flatClawdWith(bool on) {
     flatClawd.value = on;
     store.write('clawd', on ? 'flat' : null);
+  }
+
+  void flatCyberWith(bool on) {
+    flatCyber.value = on;
+    store.write('cyber', on ? 'flat' : null);
   }
 
   void dismissNews(int newest) {

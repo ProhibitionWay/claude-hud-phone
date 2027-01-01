@@ -1,7 +1,7 @@
-//! Pictures of the figures in motion, without a window: `cargo run --example preview -- clawd|jarvis <folder> [first] [last]`.
+//! Pictures of the figures in motion, without a window: `cargo run --example preview -- clawd|jarvis|cyber|visors|cyberstart|changes <folder> [first] [last]`.
 //! Each picture is one PNG, 30 in a second.
 
-use claude_looks::{clawd, hologram, jarvis::Mood, theme};
+use claude_looks::{clawd, face, hologram, jarvis::Mood, netrunner, theme, vector::Drawing};
 use egui::{Align2, Color32, Context, FontId, Mesh, Painter, Pos2, Rect, TextureId, Ui, epaint::Primitive, pos2, vec2};
 
 /// What a screen does with a mesh.
@@ -161,6 +161,53 @@ fn start_of_clawd(ui: &mut Ui, t: f32, place: Rect) {
     }
 }
 
+/// Her start, her way to the side panel, and three states there at the size they have in the app.
+fn start_of_cyber(ui: &mut Ui, t: f32, place: Rect) {
+    let (begin, land) = (2.125, 0.9);
+    let (room, pixels) = (ui.max_rect(), ui.ctx().pixels_per_point());
+    let size = (room.height() * 0.36).min(room.width() * 0.42).clamp(40.0, 290.0);
+    let middle = room.center() - vec2(0.0, size * 0.1);
+    if t < begin + land {
+        let mut mesh = face::start((t / begin).min(1.0), middle, size, pixels).mesh;
+        if t >= begin {
+            face::on_the_way(&mut mesh, (middle, size), place, (t - begin) / land);
+        }
+        ui.painter().add(mesh);
+    }
+    if t >= begin + 0.65 * land {
+        let mood = [Mood::Idle, Mood::Thinking, Mood::Asking][(((t - begin - land).max(0.0) / 1.5) as usize).min(2)];
+        ui.painter().add(face::draw(mood, t, place, pixels).mesh);
+    }
+}
+
+/// CYBER and Clawd as Claude does one thing after another, as large as the window allows.
+fn changes(ui: &mut Ui, t: f32, her: &mut face::Life, it: &mut clawd::Life) {
+    const ALL: [Mood; 8] = [
+        Mood::Idle,
+        Mood::Thinking,
+        Mood::Writing,
+        Mood::Agents,
+        Mood::Asking,
+        Mood::Working,
+        Mood::Limit,
+        Mood::Reading,
+    ];
+    let mood = ALL[(t / 1.5) as usize % ALL.len()];
+    let pixels = ui.ctx().pixels_per_point();
+    theme::set(theme::Look::Night);
+    let left = Rect::from_min_size(pos2(20.0, 20.0), vec2(460.0, 460.0));
+    ui.painter().add(her.draw(mood, t, left, pixels).mesh);
+    theme::set(theme::Look::Terminal);
+    let right = Rect::from_min_size(pos2(520.0, 20.0), vec2(460.0, 470.0));
+    let (mesh, signs) = it.picture(mood, t, right, pixels);
+    ui.painter().add(mesh);
+    for (at, text, color) in signs {
+        ui.painter().text(at, Align2::CENTER_CENTER, text, FontId::monospace(40.0), color);
+    }
+    let name = FontId::proportional(18.0);
+    ui.painter().text(pos2(500.0, 505.0), Align2::CENTER_CENTER, mood.name(), name, theme::text());
+}
+
 fn start_of_jarvis(ui: &mut Ui, t: f32, place: Rect, life: &std::cell::RefCell<hologram::Life>) {
     let (begin, land) = (2.125, 0.9);
     let (room, pixels) = (ui.max_rect(), ui.ctx().pixels_per_point());
@@ -212,6 +259,66 @@ fn start_of_jarvis(ui: &mut Ui, t: f32, place: Rect, life: &std::cell::RefCell<h
     }
 }
 
+/// Her visor in every state.
+fn visors(painter: &Painter, t: f32, pixels: f32) {
+    for (n, mood) in Mood::ALL.into_iter().enumerate() {
+        let corner = pos2(8.0 + 236.0 * (n % 5) as f32, 8.0 + 262.0 * (n / 5) as f32);
+        painter.rect_filled(Rect::from_min_size(corner, vec2(230.0, 256.0)), 4.0, theme::deep());
+        painter.text(
+            corner + vec2(115.0, 244.0),
+            Align2::CENTER_CENTER,
+            mood.name(),
+            FontId::proportional(13.0),
+            theme::dim(),
+        );
+        let turn = vec2((t * 0.9 + n as f32).sin() * 0.45, if mood == Mood::Thinking { -0.6 } else { 0.1 });
+        let open = if mood == Mood::Offline { 0.0 } else { 1.0 };
+        let mouth = if mood == Mood::Writing { ((t * 11.0).sin() * (t * 4.3).sin()).abs() } else { 0.0 };
+        let view = netrunner::View {
+            middle: corner + vec2(115.0, 114.0),
+            size: 112.0,
+            turn,
+            gaze: turn,
+            open,
+            mouth,
+            flat: false,
+            t,
+        };
+        let mut d = Drawing::new(pixels);
+        let screen = netrunner::Screen { mood, color: face::visor_color(mood), t, strength: 1.0 };
+        netrunner::draw(&mut d, view, Color32::from_rgb(255, 204, 20), &[screen]);
+        painter.add(d.mesh);
+    }
+}
+
+/// The netrunner: large in 3D and flat, and as small as in the side panel.
+fn portraits(painter: &Painter, t: f32, pixels: f32) {
+    let iris = Color32::from_rgb(255, 204, 20);
+    let one = |middle: Pos2, size: f32, flat: bool| {
+        let turn = vec2((t * 0.9).sin() * 0.8, (t * 0.6).sin() * 0.35);
+        let blink = (1.0 - ((t % 3.0) - 2.6).abs() / 0.12).max(0.0);
+        let mouth = if (4.0..5.5).contains(&t) { ((t * 11.0).sin() * (t * 4.3).sin()).abs() } else { 0.0 };
+        let view = netrunner::View { middle, size, turn, gaze: turn, open: 1.0 - blink, mouth, flat, t };
+        let mut d = Drawing::new(pixels);
+        let shows = [Mood::Idle, Mood::Reading, Mood::Writing, Mood::Running, Mood::Asking][((t / 1.2) as usize) % 5];
+        let screen = netrunner::Screen { mood: shows, color: face::visor_color(shows), t, strength: 1.0 };
+        netrunner::draw(&mut d, view, iris, &[screen]);
+        painter.add(d.mesh);
+    };
+    for (n, flat) in [(0, false), (1, true)] {
+        let x = 240.0 + 470.0 * n as f32;
+        one(pos2(x, 250.0), 230.0, flat);
+        one(pos2(x, 560.0), 57.0, flat);
+        painter.text(
+            pos2(x, 640.0),
+            Align2::CENTER_CENTER,
+            if flat { "2D" } else { "3D" },
+            FontId::proportional(18.0),
+            theme::dim(),
+        );
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let number = |n: usize| args.get(n).and_then(|a| a.parse::<usize>().ok());
@@ -219,6 +326,10 @@ fn main() {
     let what = args[0].as_str();
     let (size, scale, look, last) = match what {
         "states" => ([1784, 888], 1.5, theme::Look::Terminal, 239),
+        "cyber" => ([1400, 990], 1.5, theme::Look::Night, 179),
+        "visors" => ([1784, 1192], 1.5, theme::Look::Night, 179),
+        "cyberstart" => ([1280, 800], 1.25, theme::Look::Night, 209),
+        "changes" => ([1250, 660], 1.25, theme::Look::Night, 359),
         "clawd" => ([1280, 800], 1.25, theme::Look::Terminal, 224),
         _ => ([1280, 800], 1.25, theme::Look::Jarvis, 209),
     };
@@ -232,6 +343,7 @@ fn main() {
     theme::set(look);
     let mut screen = Screen { size, pixels: vec![[0.0; 4]; size[0] * size[1]], font: ([0; 2], Vec::new()) };
     let life = std::cell::RefCell::default();
+    let kept = std::cell::RefCell::new((face::Life::default(), clawd::Life::default()));
     for n in 0..=number(3).unwrap_or(last) {
         let t = n as f32 / 30.0;
         let wanted = n >= number(2).unwrap_or(0);
@@ -240,7 +352,14 @@ fn main() {
         let file = folder.join(format!("{n:04}.png"));
         shoot(&ctx, &mut screen, scale, t, wanted.then_some(file.as_path()), &|ui| match what {
             "states" => states(ui.painter(), t, scale),
+            "cyber" => portraits(ui.painter(), t, scale),
+            "visors" => visors(ui.painter(), t, scale),
             "clawd" => start_of_clawd(ui, t, place),
+            "cyberstart" => start_of_cyber(ui, t, place),
+            "changes" => {
+                let (her, it) = &mut *kept.borrow_mut();
+                changes(ui, t, her, it);
+            }
             _ => start_of_jarvis(ui, t, place, &life),
         });
     }

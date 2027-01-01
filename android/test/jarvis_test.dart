@@ -8,7 +8,7 @@ import 'fake.dart';
 void main() {
   testWidgets('Jarvis is 3D until the owner wants him flat, and only in his theme', (t) async {
     final pc = await connected();
-    addTearDown(() => flatJarvis.value = flatClawd.value = false);
+    addTearDown(() => flatJarvis.value = flatClawd.value = flatCyber.value = false);
     Future<void> show() async {
       await t.pumpWidget(ValueListenableBuilder(
         valueListenable: pc.look,
@@ -28,8 +28,14 @@ void main() {
     await settle(t);
     expect(find.text('Jarvis in 2D'), findsNothing);
     expect(find.text('Clawd in 2D'), findsNothing);
+    await t.tap(find.text('Cyber in 2D'));
+    await t.pump();
+    expect((flatCyber.value, await pc.store.read('cyber')), (true, 'flat'));
+    await t.tap(find.text('Cyber in 3D'));
+    expect((flatCyber.value, await pc.store.read('cyber')), (false, null));
     pc.wear(Look.terminal);
     await settle(t);
+    expect(find.text('Cyber in 2D'), findsNothing);
     await t.tap(find.text('Clawd in 2D'));
     await t.pump();
     expect((flatClawd.value, await pc.store.read('clawd'), flatJarvis.value), (true, 'flat', false));

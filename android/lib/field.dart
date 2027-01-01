@@ -447,7 +447,6 @@ class _WhenState extends State<_When> {
       ]),
       actions: [
         Press('Cancel', () => Navigator.pop(context)),
-        Press('When idle', () => Navigator.pop(context, {'idle': true}), about: 'Sent once Claude has finished everything'),
         Press('Set timer', () => Navigator.pop(context, {'when': _when.text}), color: s.accent),
       ],
     );

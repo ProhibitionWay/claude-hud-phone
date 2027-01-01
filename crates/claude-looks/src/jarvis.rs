@@ -429,7 +429,15 @@ pub fn show(ui: &mut Ui, mood: Mood, more: &str, light: f32) -> egui::Rect {
     if light > 0.0 {
         let pixels = ui.ctx().pixels_per_point();
         let mut mesh = if theme::night() {
-            crate::face::draw(mood, t, orb, pixels).mesh
+            // One for each window.
+            let id = egui::Id::unique(("cyber", ui.ctx().viewport_id()));
+            let life = ui.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<crate::face::Life>>>(id).clone());
+            let mut life = life.lock().unwrap_or_else(|e| e.into_inner());
+            let mesh = life.draw(mood, t, orb, pixels).mesh;
+            if life.moves() {
+                ui.ctx().request_repaint_after(Duration::from_secs_f32(if focused { 0.5 } else { 1.0 } / RATE));
+            }
+            mesh
         } else if theme::flat() {
             draw(mood, t, orb, pixels).mesh
         } else {
