@@ -145,7 +145,7 @@ class Background {
     if (!_away || pc.reach.value != Reach.there) return;
     for (final t in pc.hub.list('tabs')) {
       final n = _count(t);
-      if (const ['working', 'asks', 'limit'].contains(t['sign']) || n <= (_saved[t['key']] ?? 0)) continue;
+      if (const ['working', 'compacting', 'asks', 'limit', 'queued', 'testing'].contains(t['sign']) || n <= (_saved[t['key']] ?? 0)) continue;
       _saved[t['key'] as int] = n;
       _tell(t, n == 1 ? '1 question waits for you' : '$n questions wait for you');
     }

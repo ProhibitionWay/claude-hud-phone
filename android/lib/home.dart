@@ -303,8 +303,11 @@ class Tabs extends StatelessWidget {
   static const _told = {
     'asks': 'Needs you',
     'working': 'Working',
+    'compacting': 'Compacting the conversation',
     'shell': 'Done, but a command still runs',
     'limit': 'Goes on once the usage limit has reset',
+    'queued': 'Waiting in the queue',
+    'testing': 'Testing',
     'done': 'Done',
     'quiet': 'Open',
   };
@@ -380,8 +383,8 @@ class Tabs extends StatelessWidget {
     final on = t['key'] == pc.key.value && (c == null || c['on'] == true), sign = '${(c ?? t)['sign']}';
     final name = c == null ? '${t['name']}' : '${t['name']} · ${c['title']}';
     final color = switch (sign) {
-      'asks' || 'limit' => s.warn,
-      'working' || 'shell' => s.accent,
+      'asks' || 'limit' || 'queued' || 'testing' => s.warn,
+      'working' || 'compacting' || 'shell' => s.accent,
       'done' => s.good,
       _ => t['admin'] == true ? s['admin'] : s.dim,
     };
@@ -486,7 +489,7 @@ class _SignState extends State<Sign> with SingleTickerProviderStateMixin {
   late final _turn = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
 
   void _run() {
-    final moves = widget.sign == 'working' || widget.sign == 'shell';
+    final moves = const ['working', 'compacting', 'shell', 'testing'].contains(widget.sign);
     if (moves && !_turn.isAnimating) _turn.repeat();
     if (!moves) _turn.stop();
   }
@@ -530,6 +533,21 @@ class _SignPainter extends CustomPainter {
     switch (sign) {
       case 'working':
         canvas.drawArc(Rect.fromCircle(center: at, radius: 5), turn.value * 2 * pi, 1.5 * pi, false, line..strokeWidth = 2);
+      // Two arrowheads that press toward a line in the middle.
+      case 'compacting':
+        final open = 1 - turn.value * 1.5 % 1;
+        line.strokeWidth = 1.5;
+        canvas.drawLine(at - const Offset(5, 0), at + const Offset(5, 0), line);
+        for (final way in const [-1.0, 1.0]) {
+          final tip = at.dy + way * (2 + 1.5 * open), back = tip + way * 2.5;
+          canvas.drawPath(
+            Path()
+              ..moveTo(at.dx - 3, back)
+              ..lineTo(at.dx, tip)
+              ..lineTo(at.dx + 3, back),
+            line,
+          );
+        }
       case 'shell':
         line.strokeWidth = 1.7;
         canvas.drawPath(
@@ -540,6 +558,26 @@ class _SignPainter extends CustomPainter {
           line,
         );
         if (turn.value < 0.5) canvas.drawLine(at + const Offset(0.5, 4.5), at + const Offset(6, 4.5), line);
+      // A small hammer that pounds: up slowly, down fast, twice a turn.
+      case 'testing':
+        final beat = turn.value * 2 % 1;
+        final up = beat < 0.75 ? beat / 0.75 : (1 - beat) / 0.25;
+        final angle = (200 + 60 * up) * pi / 180;
+        final grip = at + const Offset(5, 4.5), along = Offset(cos(angle), sin(angle));
+        final head = grip + along * 8, across = Offset(-along.dy, along.dx);
+        canvas.drawLine(grip, head, line..strokeWidth = 1.6);
+        canvas.drawLine(head - across * 3.2, head + across * 3.2, line..strokeWidth = 3.6);
+      // A small clock.
+      case 'queued':
+        line.strokeWidth = 1.3;
+        canvas.drawCircle(at, 5, line);
+        canvas.drawPath(
+          Path()
+            ..moveTo(at.dx, at.dy - 3)
+            ..lineTo(at.dx, at.dy)
+            ..lineTo(at.dx + 2.5, at.dy + 1),
+          line,
+        );
       case 'done':
         canvas.drawCircle(at, 4, Paint()..color = color);
       default:
