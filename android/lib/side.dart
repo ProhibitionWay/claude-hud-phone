@@ -5,12 +5,14 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'global.dart';
 import 'items.dart';
 import 'look.dart';
 import 'pages.dart';
 import 'parts.dart';
 import 'pc.dart';
 import 'update.dart';
+import 'working.dart';
 
 class Side extends StatelessWidget {
   const Side(this.pc, {super.key, required this.leave, required this.commands});
@@ -63,6 +65,12 @@ class Side extends StatelessWidget {
                   Press('New chat', () => _do(context, () => pc.ask('new_chat')), icon: Icons.add, small: true),
                   Press('Search', () => _go(context, Search(pc)), icon: Icons.search, small: true),
                 ),
+              // Not on an older PC, and not where it is switched off there.
+              if (pc.hub['global'] case final Map<String, dynamic> global) ...[
+                const SizedBox(height: 4),
+                Press(global['new'] == true ? 'Global Chat · new' : 'Global Chat', () => _go(context, GlobalChat(pc)),
+                    on: global['new'] == true, small: true, icon: Icons.public, about: 'A public chat for everybody who has Claude HUD'),
+              ],
               const SizedBox(height: 4),
               Expanded(child: here ? _lists(context, s) : const SizedBox()),
               if (pc.hub.list('news').any((n) => (n['number'] as int) > pc.newsSeen.value)) News(pc),
@@ -127,6 +135,8 @@ class Side extends StatelessWidget {
           },
         ),
       ],
+      // Not on an older PC, and not where the list is hidden there.
+      if (t['work_list'] == true) SliverToBoxAdapter(child: Working(pc)),
       if (t['todos'] != null) SliverToBoxAdapter(child: Todos(pc, leave: leave)),
       SliverToBoxAdapter(
         child: _head(s, 'CHATS', !pc.chatsShut.value, () => pc.shutChats(!pc.chatsShut.value), color: s.accent),

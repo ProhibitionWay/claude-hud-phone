@@ -513,6 +513,9 @@ pub fn terminal_font() -> FontFamily {
     FontFamily::Name("terminal".into())
 }
 
+/// The family for what others write in Global Chat: the usual letters, and Windows' emoji in their colours.
+pub const CHAT: &str = "chat";
+
 /// Windows' own fonts where they exist; egui's fonts stay behind them for missing characters.
 fn fonts(look: Look) -> FontDefinitions {
     let mut f = FontDefinitions::default();
@@ -551,5 +554,12 @@ fn fonts(look: Look) -> FontDefinitions {
         f.font_data.insert("consola.ttf".into(), Arc::new(lower));
     }
     f.families.insert(terminal_font(), plain);
+    // Not first: it has digits of its own, made for emoji on keys.
+    let mut chat = f.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    if let Ok(bytes) = std::fs::read("C:/Windows/Fonts/seguiemj.ttf") {
+        f.font_data.insert("seguiemj.ttf".into(), Arc::new(FontData::from_owned(bytes)));
+        chat.insert(chat.len().min(1), "seguiemj.ttf".into());
+    }
+    f.families.insert(FontFamily::Name(CHAT.into()), chat);
     f
 }

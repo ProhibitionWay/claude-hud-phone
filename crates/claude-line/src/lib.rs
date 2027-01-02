@@ -580,8 +580,11 @@ impl Open {
     }
 
     /// Waits at a relay. A phone that comes takes the connection, then the next one is made.
-    fn attend(self: &Arc<Self>, room: &Room) {
+    fn attend(self: &Arc<Self>, room: &Room, told: bool) {
         let say = |how: Option<&str>| {
+            if !told {
+                return;
+            }
             *self.relay.lock().unwrap_or_else(PoisonError::into_inner) = how.map(str::to_owned);
         };
         let stopped = || self.stop.load(Ordering::Relaxed);
@@ -657,7 +660,16 @@ impl Port {
         *self.open.relay.lock().unwrap_or_else(PoisonError::into_inner) = Some("Calling the relay…".into());
         for _ in 0..SPARES {
             let (open, room) = (self.open.clone(), room.clone());
-            thread::spawn(move || open.attend(&room));
+            thread::spawn(move || open.attend(&room, true));
+        }
+    }
+
+    /// A second relay to wait at, while phones move from one to another. Nothing is said about it: the one of
+    /// [`Port::relay`] is what counts.
+    pub fn relay_too(&self, room: &Room) {
+        for _ in 0..SPARES {
+            let (open, room) = (self.open.clone(), room.clone());
+            thread::spawn(move || open.attend(&room, false));
         }
     }
 

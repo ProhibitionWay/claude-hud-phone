@@ -32,17 +32,21 @@ A sleeping phone has a clock that stands still, so it answers each `ping` of the
 if questions come late on a real phone, that is the next thing to try. Tried in the emulator, also with Doze forced; an emulator does not stop its processor, though.
 
 ## The messages (JSON)
-PC to phone, only what has changed: `hello{address}`, `hub{set:{tabs[{key,name,sign,admin,chat,questions,chats?[{at,on,title,sign,questions}]}],news[{number,title,text}],look,version,pc,address}}`, `tab{key,set}`,
+PC to phone, only what has changed: `hello{address}`, `hub{set:{tabs[{key,name,sign,admin,chat,questions,chats?[{at,on,title,sign,questions}]}],news[{number,title,text}],look,version,pc,address,global:null|{new}}}`, `tab{key,set}`,
 `items{first,from,list}`, `live{add?,text,thinking}`, `back{text,pictures}`, `closed{key}`, `answer{n,v|error}`.
 
 Phone to PC, `{"n","do","key",…}`, each gets an `answer`: see, projects, open, chat, close{sure}, say{text,pictures}, stop, go_on, answer{id,value,reason,answers}, new_chat, new_tab, end_chat{at,sure},
 resume, unpark, model, effort, mode, auto, detail{value}, settings{look}, set{id,value}, agents{on}, send_now, take_back, stop_task, ask_idle (an `answer` whose id is `later:<question>` answers one for later before it is asked), timed{text,when|idle}, timed_now, timed_drop, timed_up, timed_down,
-todo{group,title,line,tidy,quick}, todo_make{over}, cleanup, rewind{item}, rewind_choose, earlier, more{what,item,nth,small}, files, assets, diff, search{text,all}, upload{name,data}.
+work (answers `{tasks[{text,done}],now,steps,asking}`, asked only while "Working on" is open), compact, global{mark,more}, global_join{name}, global_say{text,post?}, global_react{post,emoji}, global_vote{post}, todo{group,title,line,tidy,quick}, todo_make{over}, cleanup, rewind{item}, rewind_choose, earlier, more{what,item,nth,small}, files, assets, diff, search{text,all}, upload{name,data}.
 
 `more` with `small`: a picture as a thumbnail (400 pixels, some kilobytes; `claude_media::thumbnail`). The app shows only these in the conversation and gets the whole picture after a tap.
 A video Claude has sent: `more{what:file,small}` gives a frame of it as a thumbnail, and `more{what:file,from}` gives `{size,data}`, 2 MB from that place on.
 The app (`video.dart`) collects the pieces in its cache, only the watched video stays, 500 MB at most, and `VideoScreen.kt` plays it.
 No field of a request may be called `n` or `do`: up to app v0.5.0 the place of a picture was sent as `n`, over the number of the request, so its answer found nobody.
+
+Global Chat (`docs/GLOBAL-CHAT.md`): `global` answers `{name,state,tone,mark,posts?,earlier?}` and marks the chat as seen;
+`posts[{post,name,mine,made,edited,text,reactions[{emoji,count,own}],votes,voted}]` only when `mark` is another one than the
+phone's, the last 60 and 60 more with each `more`. `global_say` with `post` edits that message, with an empty `text` deletes it.
 
 Times (`since`) are Unix seconds of the PC.
 

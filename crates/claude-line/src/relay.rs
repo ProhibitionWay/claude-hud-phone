@@ -3,7 +3,7 @@
 use crate::{GREETING, Key, fill, key};
 use snow::Builder;
 use std::{
-    io::{self, Write},
+    io::{self, Read, Write},
     net::{TcpStream, ToSocketAddrs},
     time::{Duration, Instant},
 };
@@ -27,6 +27,51 @@ pub enum Caller {
     /// A PC that waits for its phones.
     Host,
     Guest,
+    /// One in the hall of Global Chat (`docs/GLOBAL-CHAT.md`).
+    Chat,
+}
+
+/// The one hall of Global Chat, in the place of a room.
+pub const HALL: Key = *b"claude-hud global chat, hall one";
+/// The longest frame in the hall, without its start.
+pub const FRAME: usize = 8 * 1024;
+/// Who a frame in the hall is for, or from: all others, or the relay itself.
+pub const EVERYBODY: u32 = 0;
+/// One of the others, whom the relay picks.
+pub const SOMEBODY: u32 = u32::MAX;
+
+/// A frame as it goes over the line.
+pub fn frame(number: u32, payload: &[u8]) -> Vec<u8> {
+    let mut all = Vec::with_capacity(8 + payload.len());
+    all.extend(u32::try_from(payload.len()).unwrap_or(u32::MAX).to_be_bytes());
+    all.extend(number.to_be_bytes());
+    all.extend(payload);
+    all
+}
+
+/// The next frame: its number and what is in it. One that is too long ends the line.
+pub fn read_frame(from: &mut impl Read) -> io::Result<(u32, Vec<u8>)> {
+    let mut start = [0; 8];
+    from.read_exact(&mut start)?;
+    let [a, b, c, d, e, f, g, h] = start;
+    let length = u32::from_be_bytes([a, b, c, d]) as usize;
+    if length > FRAME {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut payload = vec![0; length];
+    from.read_exact(&mut payload)?;
+    Ok((u32::from_be_bytes([e, f, g, h]), payload))
+}
+
+/// Calls the relay for the hall of Global Chat. Frames go over what comes back.
+pub fn enter_hall(address: &str) -> Result<TcpStream, &'static str> {
+    let stream = connect(address, GREETING).ok_or("The relay does not answer.")?;
+    let answer = hello(&stream, Caller::Chat, &HALL).and_then(|()| one(&stream, GREETING));
+    match answer {
+        Ok(GO) => Ok(stream),
+        Ok(FULL) => Err("Global Chat is full at the moment."),
+        _ => Err("The relay did not take the call. It may not know Global Chat yet."),
+    }
 }
 
 /// Where a PC waits: the relay, and the room with the key to it.
@@ -71,7 +116,11 @@ fn hello(mut stream: &TcpStream, who: Caller, room: &Key) -> io::Result<()> {
     stream.set_write_timeout(Some(GREETING))?;
     stream.set_nodelay(true)?;
     let mut all = HELLO.to_vec();
-    all.push(if who == Caller::Host { b'H' } else { b'G' });
+    all.push(match who {
+        Caller::Host => b'H',
+        Caller::Guest => b'G',
+        Caller::Chat => b'C',
+    });
     all.extend(room);
     stream.write_all(&all)
 }
@@ -153,6 +202,7 @@ pub fn receive(mut stream: &TcpStream) -> Option<(Caller, Key)> {
     let room = key(room)?;
     match start.strip_prefix(HELLO)? {
         b"G" => Some((Caller::Guest, room)),
+        b"C" => (room == HALL).then_some((Caller::Chat, room)),
         b"H" => {
             let build = Builder::new(PATTERN.parse().ok()?).prologue(PROLOGUE).ok()?;
             let mut shake = build.remote_public_key(&room).ok()?.build_initiator().ok()?;

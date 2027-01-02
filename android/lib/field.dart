@@ -354,6 +354,10 @@ class _FieldState extends State<Field> {
         apart(),
         gap(_warned(s, 'Burns Tokens!',
             Press('Get it done!', () => _helpers(!agents), on: agents, small: true, about: 'Claude uses many helper agents'))),
+        // Not on an older PC. Grey while there is nothing to compact.
+        if (t['can_compact'] is bool)
+          gap(Press('Compact', t['can_compact'] == true ? () => attempt(context, () => pc.ask('compact')) : null,
+              small: true, about: 'Claude compacts this conversation, with the instructions the AC modes use')),
         if (!chatting)
           gap(Press('Cleanup', _cleanup, small: true,
               about: 'Claude looks for files this project no longer needs. Nothing is deleted before you tick it')),
