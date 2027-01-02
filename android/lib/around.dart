@@ -139,12 +139,16 @@ class Passing extends StatelessWidget {
     );
   }
 
+  /// A message, and how many pictures go with it.
+  String _with(Json m) {
+    final pictures = m['pictures'] as int? ?? 0;
+    return '${m['text']}${pictures > 0 ? ' [$pictures picture${pictures == 1 ? '' : 's'}]' : ''}'.trim();
+  }
+
   /// Sent, but Claude has not read it yet.
   Widget _waiting(BuildContext context, Json m) {
-    final pictures = m['pictures'] as int? ?? 0;
-    final text = '${m['text']}${pictures > 0 ? ' [$pictures picture${pictures == 1 ? '' : 's'}]' : ''}';
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _line(context, text, 'Not sent yet', context.skin.text),
+      _line(context, _with(m), 'Not sent yet', context.skin.text),
       const SizedBox(height: 4),
       Wrap(spacing: 6, children: [
         Press('Send now', () => attempt(context, () => pc.ask('send_now')), small: true, about: 'Claude stops and reads it at once'),
@@ -159,7 +163,7 @@ class Passing extends StatelessWidget {
     final problem = m['problem'] as String?;
     void does(String what) => attempt(context, () => pc.ask(what, {'id': m['id']}));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _line(context, '${m['text']}', problem == null ? '${m['when']}' : 'Not sent: $problem', context.skin.text),
+      _line(context, _with(m), problem == null ? '${m['when']}' : 'Not sent: $problem', context.skin.text),
       const SizedBox(height: 4),
       Wrap(spacing: 6, runSpacing: 4, children: [
         // Only those that wait for Claude to be idle, and only where there is another to change places with.

@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'fake.dart';
 
@@ -53,6 +56,28 @@ void main() {
     await t.tap(find.text('▲').last);
     await settle(t);
     expect(sent, [['timed_down', 7], ['timed_up', 8]]);
+    await end(t, pc);
+  });
+
+  testWidgets('a queued message tells how many pictures go with it', (t) async {
+    final pc = await open(t, tab: {
+      'timed': [{'id': 1, 'text': 'look at this', 'when': 'when idle', 'pictures': 2}],
+    });
+    await settle(t);
+    expect(find.text('look at this [2 pictures]'), findsOneWidget);
+    await end(t, pc);
+  });
+
+  testWidgets('a PC that would leave pictures behind is not given any for later', (t) async {
+    final pc = await open(t);
+    pc.draft.pictures.add(base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+    pc.draft.changed();
+    await settle(t);
+    await t.tap(find.byIcon(Icons.alarm));
+    await settle(t);
+    expect(find.textContaining('update Claude HUD on the PC'), findsOneWidget);
+    expect(fake.said.where((m) => m['do'] == 'timed'), isEmpty);
     await end(t, pc);
   });
 }

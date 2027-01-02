@@ -209,12 +209,15 @@ class _FieldState extends State<Field> {
   }
 
   Future<void> _timer() async {
-    if (_draft.text.trim().isEmpty) return tell(context, 'Write the message first, then set its time');
-    if (_draft.pictures.isNotEmpty) return tell(context, 'A message with pictures can only be sent now');
+    if (_draft.empty) return tell(context, 'Write the message first, then set its time');
+    if (_draft.pictures.isNotEmpty && pc.tab['timed_pictures'] != true) {
+      return tell(context, 'To send pictures later, update Claude HUD on the PC first');
+    }
     final when = await showDialog<Json>(context: context, builder: (_) => const _When());
     if (when == null || !mounted) return;
     final draft = _draft;
-    if (await attempt(context, () => pc.ask('timed', {'text': draft.text, ...when}))) draft.clear();
+    final message = {'text': draft.text, 'pictures': [for (final p in draft.pictures) base64Encode(p)], ...when};
+    if (await attempt(context, () => pc.ask('timed', message))) draft.clear();
   }
 
   /// A button with its warning above it.
