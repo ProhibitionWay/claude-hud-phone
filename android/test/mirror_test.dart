@@ -85,7 +85,7 @@ void main() {
     });
     expect(find.text('Never Stops!'), findsOneWidget);
     expect(find.text('Stops After Task!'), findsOneWidget);
-    expect(find.text('Stops When Done!'), findsOneWidget);
+    expect(find.text('Stops On Error!'), findsOneWidget);
     expect(find.text('Burns Tokens!'), findsOneWidget);
     await t.ensureVisible(find.text('AC-AutoPilot'));
     await settle(t);
