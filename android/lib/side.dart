@@ -40,20 +40,24 @@ class Side extends StatelessWidget {
       );
       final global = pc.hub['global'] as Map<String, dynamic>?;
       final buttons = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // Apart from the rest: it is not about this project. Not on an older PC, and not where it is switched off there.
+        if (global != null) ...[
+          button(global['new'] == true ? 'Global Chat · new' : 'Global Chat', Icons.public, () => _go(context, GlobalChat(pc)),
+              on: global['new'] == true, about: 'A public chat for everybody who has Claude HUD'),
+          const SizedBox(height: 6),
+          Divider(height: 12, color: s.line),
+        ],
         if (here) ...[
           button('New chat', Icons.add, () => _do(context, () => pc.ask('new_chat'))),
           button('Search', Icons.search, () => _go(context, Search(pc))),
         ],
-        // Not on an older PC, and not where it is switched off there.
-        if (global != null)
-          button(global['new'] == true ? 'Global Chat · new' : 'Global Chat', Icons.public, () => _go(context, GlobalChat(pc)),
-              on: global['new'] == true, about: 'A public chat for everybody who has Claude HUD'),
         button('Changes', Icons.difference_outlined, here ? () => _go(context, Changes(pc)) : null,
             about: 'All changed files since the last commit'),
         button('Commands', Icons.terminal, here ? commands : null, about: 'Every command of Claude, by a tap'),
         if (project)
           button('Project settings', Icons.tune, here ? () => _go(context, ProjectSettings(pc)) : null,
               about: 'Assets, name, context limit, checks and skills'),
+        button('Settings', Icons.settings, () => _go(context, Settings(pc))),
       ]);
       final version = Text('Claude HUD ${pc.hub['version'] ?? ''}', style: s.small);
       final mood = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -84,8 +88,6 @@ class Side extends StatelessWidget {
               if (waits.isNotEmpty) Queue(pc, most: low ? 90 : 170),
               Divider(height: 12, color: s.line),
               Row(children: [figure, const SizedBox(width: 12), Expanded(child: mood)]),
-              Divider(height: 12, color: s.line),
-              Press('Settings', () => _go(context, Settings(pc)), icon: Icons.settings),
             ]);
           }),
         ),
@@ -135,6 +137,12 @@ class _BoardsState extends State<Boards> {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Expanded(child: Text('Tasks and chats', style: s.head)),
+              IconButton(tooltip: 'Close', icon: Icon(Icons.close, color: s.dim), onPressed: leave),
+            ]),
+            const FadingLine(),
+            const SizedBox(height: 6),
             Row(children: [
               for (final (n, name) in Boards._tabs.indexed) ...[
                 if (n > 0) const SizedBox(width: 4),

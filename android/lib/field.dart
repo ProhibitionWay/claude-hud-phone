@@ -267,7 +267,7 @@ class _FieldState extends State<Field> {
       final s = context.skin, t = pc.tab;
       final busy = t['busy'] == true;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        if (_picks.isNotEmpty) _menu(s),
+        if (_picks.isNotEmpty) Flexible(child: _menu(s)),
         if (_draft.pictures.isNotEmpty) _pictures(s),
         if (t['suggestion'] is String && _draft.empty && !busy)
           Padding(
@@ -277,7 +277,8 @@ class _FieldState extends State<Field> {
               child: Press('${t['suggestion']}', () => _draft.set('${t['suggestion']}'), small: true, about: 'Puts this in the message field'),
             ),
           ),
-        _box(s, busy),
+        // Where the keyboard leaves little room, it is this that gets lower, and scrolls.
+        Flexible(child: _box(s, busy)),
         const SizedBox(height: 6),
         _buttons(s, busy),
         StateLine(pc),

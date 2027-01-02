@@ -128,9 +128,18 @@ class _HomeState extends State<Home> {
                                           child: Conversation(pc, key: _talk),
                                         ),
                                       ),
-                                      Passing(pc, question: _question, most: answering ? room.maxHeight : null),
-                                      Offstage(offstage: answering, child: Gauges(pc, _bars)),
-                                      Offstage(offstage: answering, child: Field(pc, sent: () => _talk.currentState?.toEnd())),
+                                      // No higher than the room: what is written to takes what the cards leave.
+                                      ConstrainedBox(
+                                        constraints: BoxConstraints(maxHeight: room.maxHeight),
+                                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                          Passing(pc, question: _question,
+                                              most: answering ? room.maxHeight : keyboard ? room.maxHeight * 0.3 : null),
+                                          Offstage(offstage: answering, child: Gauges(pc, _bars)),
+                                          Flexible(
+                                            child: Offstage(offstage: answering, child: Field(pc, sent: () => _talk.currentState?.toEnd())),
+                                          ),
+                                        ]),
+                                      ),
                                     ]);
                                   },
                                 ),

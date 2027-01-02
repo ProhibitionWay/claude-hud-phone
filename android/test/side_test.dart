@@ -18,6 +18,7 @@ void main() {
     expect(find.text('An old chat'), findsNothing);
     await t.fling(find.byType(Scaffold), const Offset(200, 0), 900);
     await settle(t);
+    expect(find.text('Tasks and chats'), findsOneWidget);
     expect(find.text('Working on'), findsOneWidget);
     expect(find.text('Todos'), findsOneWidget);
     expect(find.text('An old chat'), findsOneWidget);
@@ -35,18 +36,22 @@ void main() {
     await end(t, pc);
   });
 
-  testWidgets('the menu has its buttons in one width, Settings at the bottom, and no lists', (t) async {
+  testWidgets('the menu has its buttons in one width, Global Chat apart at the top, and no lists', (t) async {
     final pc = await open(t, tab: {...tab(), 'settings': true});
+    fake.hear({'t': 'hub', 'set': {...hub(), 'global': {'new': false}}});
+    await settle(t);
     await t.tap(find.byTooltip('Side panel'));
     await settle(t);
     expect(find.text('An old chat'), findsNothing);
     expect(find.text('Pictures and sounds'), findsNothing);
     Finder button(String text) => find.ancestor(of: find.text(text), matching: find.byType(InkWell)).first;
-    final names = ['New chat', 'Search', 'Changes', 'Commands', 'Project settings', 'Settings'];
+    final names = ['Global Chat', 'New chat', 'Search', 'Changes', 'Commands', 'Project settings', 'Settings'];
     expect({for (final n in names) t.getSize(button(n)).width}.length, 1);
     final tops = [for (final n in names) t.getTopLeft(button(n)).dy];
     expect(tops, [...tops]..sort());
-    expect(tops.last, greaterThan(t.view.physicalSize.height / t.view.devicePixelRatio - 80));
+    // A line between Global Chat and the rest.
+    final line = t.getTopLeft(find.byType(Divider).first).dy;
+    expect(line, allOf(greaterThan(tops.first), lessThan(tops[1])));
     await end(t, pc);
   });
 }
