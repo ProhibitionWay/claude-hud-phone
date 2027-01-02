@@ -493,18 +493,45 @@ class StateLine extends StatelessWidget {
             if (more != null) (more, s.dim),
           ];
     if (parts.isEmpty) parts.add(('Model and permissions', s.dim));
-    return InkWell(
-      onTap: () => showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (_) => Choices(pc)),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 7, 12, 7),
-        child: Text.rich(
-          TextSpan(children: [
-            for (final (n, (text, color)) in parts.indexed)
-              TextSpan(text: '${n == 0 ? '' : '  ·  '}$text', style: TextStyle(color: color)),
-          ]),
-          style: s.small,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+    // Drawn as the buttons are, with an arrow: nobody guesses that a plain line can be tapped.
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Semantics(
+          container: true,
+          button: true,
+          child: Material(
+            // Another look begins anew, as with `Press`.
+            key: ValueKey(s.look),
+            animationDuration: Duration.zero,
+            color: s['button'],
+            shape: s.box(s['edge']),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (_) => Choices(pc)),
+              splashColor: s['pressed'],
+              highlightColor: s['pressed'].withValues(alpha: 0.6),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(9, 7, 5, 7),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Flexible(
+                    child: Text.rich(
+                      TextSpan(children: [
+                        for (final (n, (text, color)) in parts.indexed)
+                          TextSpan(text: '${n == 0 ? '' : '  ·  '}$text', style: TextStyle(color: color)),
+                      ]),
+                      style: s.small,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(Icons.arrow_drop_up, size: 18, color: s.text),
+                ]),
+              ),
+            ),
+          ),
         ),
       ),
     );

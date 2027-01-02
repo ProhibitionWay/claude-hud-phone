@@ -53,7 +53,7 @@ void main() {
     ]});
     await settle(t);
     final bar = t.state<ThumbState>(find.byType(Thumb));
-    expect(bar.place(), 1);
+    expect(bar.place(), closeTo(1, 1e-9));
     var last = 1.0, least = 1.0;
     Future<void> go(double step, int steps, void Function(double) look) async {
       final finger = await t.startGesture(t.getCenter(find.byType(Conversation)));
