@@ -324,7 +324,9 @@ class _TodosState extends State<Todos> {
         for (final g in groups) ...[
           _head(s, '${g['name']} (${(g['items'] as List).length})', open(g), () {
             setState(() => open(g) ? Todos._open.remove(id(g)) : Todos._open.add(id(g)));
-          }, after: open(g) && (g['items'] as List).length > 1 ? _buttons(of(g)) : null),
+          }, after: open(g) && (g['items'] as List).length > 1
+              ? _buttons(of(g), waits: (g['items'] as List).cast<Json>().any((i) => i['grouped'] == true))
+              : null),
           if (open(g))
             for (final i in (g['items'] as List).cast<Json>())
               Padding(
