@@ -54,4 +54,17 @@ void main() {
     expect(line, allOf(greaterThan(tops.first), lessThan(tops[1])));
     await end(t, pc);
   });
+
+  testWidgets('"New chat" asks for a tab of its own', (t) async {
+    final pc = await open(t, tab: tab());
+    await t.tap(find.byIcon(Icons.menu));
+    await settle(t);
+    await t.tap(find.text('New chat'));
+    await settle(t);
+    final asked = [for (final v in fake.said) v['do']];
+    expect(asked, contains('new_tab'));
+    expect(asked, isNot(contains('new_chat')));
+    await end(t, pc);
+  });
 }
+

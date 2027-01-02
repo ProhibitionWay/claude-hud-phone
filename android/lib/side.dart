@@ -48,7 +48,9 @@ class Side extends StatelessWidget {
           Divider(height: 12, color: s.line),
         ],
         if (here) ...[
-          button('New chat', Icons.add, () => _do(context, () => pc.ask('new_chat'))),
+          // In a tab of its own: what is here goes on beside it.
+          button('New chat', Icons.add, () => _do(context, () => pc.ask('new_tab')),
+              about: 'In a new tab of this project; this chat goes on beside it'),
           button('Search', Icons.search, () => _go(context, Search(pc))),
         ],
         button('Changes', Icons.difference_outlined, here ? () => _go(context, Changes(pc)) : null,
