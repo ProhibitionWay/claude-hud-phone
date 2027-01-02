@@ -192,6 +192,20 @@ class One extends StatelessWidget {
   String get _text => item['text'] as String? ?? '';
   int get _at => item['i'] as int;
 
+  /// A long block under its title, shut until it is tapped.
+  List<Widget> _folded(BuildContext context, String title, Widget body, Color color, bool all) {
+    final id = 'f$_at';
+    final open = opened.isOpen(id, usual: all);
+    return [
+      Fold(
+        title: Text(title, style: context.skin.body.copyWith(color: color), maxLines: 1, overflow: TextOverflow.ellipsis),
+        open: open,
+        tap: () => opened.toggle(id),
+      ),
+      if (open) body,
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.skin;
@@ -201,7 +215,10 @@ class One extends StatelessWidget {
         final inside = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (_text.isNotEmpty) Text(_text, style: s.body.copyWith(color: s.terminal ? s.strong : null)),
+            if (item['fold'] case final String title)
+              ..._folded(context, title, Text(_text, style: s.body), s.accent, all)
+            else if (_text.isNotEmpty)
+              Text(_text, style: s.body.copyWith(color: s.terminal ? s.strong : null)),
             Pictures(item, pc),
             if (item['back'] == true)
               Align(
@@ -242,7 +259,11 @@ class One extends StatelessWidget {
         );
         return s.terminal ? Beside('✻', s.dim, inside) : inside;
       case 'note':
-        return Text(_text, style: (s.terminal ? s.body : s.small).copyWith(color: item['error'] == true ? s.bad : s.dim));
+        final said = Text(_text, style: (s.terminal ? s.body : s.small).copyWith(color: item['error'] == true ? s.bad : s.dim));
+        if (item['fold'] case final String title) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: _folded(context, title, said, s.dim, all));
+        }
+        return said;
       case 'shell':
         final inside = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -344,19 +365,17 @@ class Step extends StatelessWidget {
   Widget _quiet(BuildContext context, String text, [Color? color]) =>
       Text(text, style: context.skin.mono.copyWith(color: color ?? context.skin.dim));
 
-  /// Before it is opened: the start of its command and of its result.
+  /// Before it is opened: a question with its answer, and what an agent at work is doing. The rest is behind the title.
   List<Widget> _gist(BuildContext context) {
     final answers = (item['answers'] as List?)?.cast<String>() ?? const [];
     final questions = (item['questions'] as List?)?.cast<Json>() ?? const [];
-    final result = item['result'] as String? ?? '';
     return [
-      if (item['command'] != null) _quiet(context, few('\$ ${item['command']}')),
       for (final (n, q) in questions.indexed) ...[
         _quiet(context, few('${q['question']}')),
         if (n < answers.length && answers[n].isNotEmpty) _quiet(context, 'You: ${answers[n]}', context.skin.accent),
       ],
-      for (final line in (item['inner'] as List? ?? const [])) _quiet(context, '$line'),
-      if (result.isNotEmpty && answers.isEmpty) _quiet(context, few(result)),
+      if (item['outcome'] == 'Running')
+        for (final line in (item['inner'] as List? ?? const [])) _quiet(context, '$line'),
     ];
   }
 
