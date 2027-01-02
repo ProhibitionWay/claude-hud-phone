@@ -47,7 +47,7 @@ void main() {
     await settle(t);
     expect(find.text('see [this](https://example.com)'), findsOneWidget);
     expect(find.text('1 person has voted to remove this (3 removes it)'), findsOneWidget);
-    expect(find.text('Public chat: never share personal information, addresses, passwords or keys.'), findsOneWidget);
+    expect(find.text('Public chat, share nothing private. Encrypted enough to be convenient. Messages last 24 hours. Ask Claude about Global Chat for more.'), findsOneWidget);
 
     await t.enterText(find.byType(TextField), 'hello');
     await t.pump();

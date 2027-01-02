@@ -13,7 +13,7 @@ import 'parts.dart';
 import 'pc.dart';
 
 const _quick = ['👍', '👎', '❤️', '😂', '😮', '😢'];
-const _warning = 'Public chat: never share personal information, addresses, passwords or keys.';
+const _warning = 'Public chat, share nothing private. Encrypted enough to be convenient. Messages last 24 hours. Ask Claude about Global Chat for more.';
 const _longest = 500;
 
 class GlobalChat extends StatefulWidget {
@@ -204,8 +204,6 @@ class _GlobalChatState extends State<GlobalChat> {
           _naming = true;
         }), small: true),
       ]),
-      const SizedBox(height: 4),
-      Box(line: s.warn, pad: const EdgeInsets.all(6), child: Text(_warning, style: s.small.copyWith(color: s.warn))),
     ]),
   );
 
@@ -294,6 +292,7 @@ class _GlobalChatState extends State<GlobalChat> {
       ]),
       Text('${_draft.text.trim().runes.length}/$_longest',
           style: s.small.copyWith(color: _draft.text.runes.length > _longest ? s.warn : s.dim)),
+      Text(_warning, style: s.small.copyWith(color: s.warn)),
     ]),
   );
 }
