@@ -12,11 +12,11 @@ void main() {
     },
   };
 
-  for (final (name, size, low) in [
-    ('a short screen, as an unfolded phone', const Size(1802, 1850), true),
-    ('a tall phone', const Size(1080, 2500), false),
+  for (final (name, size) in [
+    ('a short screen, as an unfolded phone', const Size(1802, 1850)),
+    ('a tall phone', const Size(1080, 2500)),
   ]) {
-    testWidgets('the TODO list has room in the side panel on $name', (t) async {
+    testWidgets('the side panel holds its buttons and the queue on $name', (t) async {
       final pc = await open(t, tab: tab());
       t.view.physicalSize = size;
       t.view.devicePixelRatio = 3;
@@ -26,9 +26,8 @@ void main() {
         await t.tap(find.byTooltip('Side panel'));
         await settle(t);
       }
-      final list = t.getSize(find.byType(CustomScrollView)).height;
-      debugPrint('$name: list $list of ${size.height / 3}');
-      expect(list, greaterThanOrEqualTo(low ? 250 : 320));
+      expect(find.text('Live Queue'), findsOneWidget);
+      expect(find.text('New chat'), findsOneWidget);
       expect(find.text('Settings'), findsOneWidget);
       expect(find.text('Project settings'), findsOneWidget);
       await end(t, pc);

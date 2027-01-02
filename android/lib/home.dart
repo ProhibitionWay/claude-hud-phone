@@ -18,6 +18,7 @@ import 'pages.dart';
 import 'parts.dart';
 import 'pc.dart';
 import 'side.dart';
+import 'swipe.dart';
 import 'update.dart';
 
 class Home extends StatefulWidget {
@@ -39,10 +40,23 @@ class _HomeState extends State<Home> {
   /// A panel is open at the side. Flutter does not tell Android by itself that "back" is for it.
   final _panel = ValueNotifier(false);
 
+  /// The panel a swipe has opened: -1 the lists, from the left; 1 the pictures, from the right.
+  final _swiped = ValueNotifier(0);
+
+  /// A zoomed picture is moved by the finger: no swipe closes it.
+  final _zoomed = ValueNotifier(false);
+
   Pc get pc => widget.pc;
+
+  void _swipe(int to) {
+    if (to != 0) FocusManager.instance.primaryFocus?.unfocus();
+    _swiped.value = to;
+  }
 
   @override
   void dispose() {
+    _swiped.dispose();
+    _zoomed.dispose();
     _panel.dispose();
     _bars.dispose();
     _question.dispose();
@@ -50,6 +64,7 @@ class _HomeState extends State<Home> {
   }
 
   void _shut() {
+    _swiped.value = 0;
     _page.currentState
       ?..closeDrawer()
       ..closeEndDrawer();
@@ -67,12 +82,12 @@ class _HomeState extends State<Home> {
       _page.currentState?.openEndDrawer();
     });
     return ListenableBuilder(
-      listenable: Listenable.merge([pc.key, _panel]),
+      listenable: Listenable.merge([pc.key, _panel, _swiped]),
       builder: (context, _) => PopScope(
         // Back closes nothing by mistake: from the page for a new tab it goes to a tab.
-        canPop: !_panel.value && (pc.key.value != null || pc.hub.list('tabs').isEmpty),
+        canPop: !_panel.value && _swiped.value == 0 && (pc.key.value != null || pc.hub.list('tabs').isEmpty),
         onPopInvokedWithResult: (done, _) {
-          if (_panel.value) return _shut();
+          if (_panel.value || _swiped.value != 0) return _shut();
           final tabs = pc.hub.list('tabs');
           if (!done && tabs.isNotEmpty) pc.see(tabs.first['key'] as int);
         },
@@ -82,9 +97,11 @@ class _HomeState extends State<Home> {
           onEndDrawerChanged: (open) => _panel.value = open,
           drawer: wide ? null : Drawer(width: min(330, size.width * 0.88), child: side()),
           endDrawer: pc.key.value == null ? null : Drawer(width: min(330, size.width * 0.88), child: Commands(pc, leave: _shut)),
-          drawerEdgeDragWidth: 28,
+          // A swipe opens the lists and the pictures: the menu and the commands open by their buttons.
+          drawerEnableOpenDragGesture: false,
+          endDrawerEnableOpenDragGesture: false,
           body: SafeArea(
-            child: Row(children: [
+            child: Stack(children: [Row(children: [
               if (wide) ...[SizedBox(width: 290, child: side()), VerticalDivider(width: 1, color: s.line)],
               Expanded(
                 child: Column(children: [
@@ -104,7 +121,13 @@ class _HomeState extends State<Home> {
                                   builder: (context, _) {
                                     final answering = keyboard && _question.hasFocus;
                                     return Column(children: [
-                                      Expanded(child: Conversation(pc, key: _talk)),
+                                      Expanded(
+                                        child: Swipe(
+                                          right: () => _swipe(-1),
+                                          left: () => _swipe(1),
+                                          child: Conversation(pc, key: _talk),
+                                        ),
+                                      ),
                                       Passing(pc, question: _question, most: answering ? room.maxHeight : null),
                                       Offstage(offstage: answering, child: Gauges(pc, _bars)),
                                       Offstage(offstage: answering, child: Field(pc, sent: () => _talk.currentState?.toEnd())),
@@ -118,10 +141,59 @@ class _HomeState extends State<Home> {
                 ]),
               ),
             ]),
+              if (pc.key.value != null) ..._panels(s, size),
+            ]),
           ),
         ),
       ),
     );
+  }
+
+  /// What a swipe opens, over all else.
+  List<Widget> _panels(Skin s, Size size) {
+    final at = _swiped.value;
+    return [
+      if (at == -1)
+        Positioned.fill(
+          key: const ValueKey('dimmed'),
+          child: Swipe(
+            left: _shut,
+            child: GestureDetector(onTap: _shut, child: const ColoredBox(color: Color(0x99000000))),
+          ),
+        ),
+      // Keys: the dimmed layer comes and goes before them.
+      Positioned(
+        key: const ValueKey('lists'),
+        top: 0,
+        bottom: 0,
+        left: 0,
+        width: min(360, size.width * 0.88),
+        child: Slid(
+          open: at == -1,
+          fromLeft: true,
+          child: Swipe(left: _shut, child: Material(color: s.deep, child: Boards(pc, leave: _shut))),
+        ),
+      ),
+      Positioned.fill(
+        key: const ValueKey('pictures'),
+        child: Slid(
+          open: at == 1,
+          fromLeft: false,
+          // The picture that was open is still there the next time.
+          keep: true,
+          child: ValueListenableBuilder(
+            valueListenable: _zoomed,
+            builder: (context, zoomed, _) => Swipe(
+              right: zoomed ? null : _shut,
+              child: Material(
+                color: s.deep,
+                child: Assets(pc, shown: at == 1, zoomed: (z) => _zoomed.value = z, leave: _shut),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ];
   }
 }
 

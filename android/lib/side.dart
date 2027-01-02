@@ -1,4 +1,5 @@
-/// The side panel: conversations, TODO list, Live Queue, who shows what Claude does, and the four buttons. And the commands.
+/// The side panel: its buttons, Live Queue, who shows what Claude does. The panel a swipe opens with "Working on", the
+/// TODO list and the chats. And the commands.
 library;
 
 import 'dart:async';
@@ -6,7 +7,6 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'global.dart';
-import 'items.dart';
 import 'look.dart';
 import 'pages.dart';
 import 'parts.dart';
@@ -24,19 +24,37 @@ class Side extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([pc.tab, pc.hub, pc.pcs, pc.reach, pc.chatsShut, pc.newsSeen]),
+    listenable: Listenable.merge([pc.tab, pc.hub, pc.pcs, pc.reach, pc.newsSeen]),
     builder: (context, _) {
       final s = context.skin, t = pc.tab;
       final name = '${t['name'] ?? (pc.key.value == null ? 'Claude HUD' : '')}';
       final here = pc.key.value != null, reach = pc.reach.value;
       final queue = t['queue'] as Json? ?? const {};
       final waits = [...(queue['at_work'] as List? ?? const []), ...(queue['waiting'] as List? ?? const [])];
-      final changes = Press('Changes', here ? () => _go(context, Changes(pc)) : null, about: 'All changed files since the last commit');
-      final command = Press('Commands', here ? commands : null, about: 'Every command of Claude, by a tap');
       // A PC before v0.89.0 has no such page.
       final project = t['settings'] == true;
-      Widget both(Widget a, Widget b) => Row(children: [Expanded(child: a), const SizedBox(width: 6), Expanded(child: b)]);
-      final settings = Press('Settings', () => _go(context, Settings(pc)), small: true);
+      // All of one width, one under the other.
+      Widget button(String text, IconData icon, VoidCallback? go, {String? about, bool on = false}) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Press(text, go, icon: icon, about: about, on: on),
+      );
+      final global = pc.hub['global'] as Map<String, dynamic>?;
+      final buttons = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (here) ...[
+          button('New chat', Icons.add, () => _do(context, () => pc.ask('new_chat'))),
+          button('Search', Icons.search, () => _go(context, Search(pc))),
+        ],
+        // Not on an older PC, and not where it is switched off there.
+        if (global != null)
+          button(global['new'] == true ? 'Global Chat · new' : 'Global Chat', Icons.public, () => _go(context, GlobalChat(pc)),
+              on: global['new'] == true, about: 'A public chat for everybody who has Claude HUD'),
+        button('Changes', Icons.difference_outlined, here ? () => _go(context, Changes(pc)) : null,
+            about: 'All changed files since the last commit'),
+        button('Commands', Icons.terminal, here ? commands : null, about: 'Every command of Claude, by a tap'),
+        if (project)
+          button('Project settings', Icons.tune, here ? () => _go(context, ProjectSettings(pc)) : null,
+              about: 'Assets, name, context limit, checks and skills'),
+      ]);
       final version = Text('Claude HUD ${pc.hub['version'] ?? ''}', style: s.small);
       final mood = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         // What the PC said last is old by then.
@@ -45,12 +63,13 @@ class Side extends StatelessWidget {
         else
           Text('${t['mood_name'] ?? 'Ready'}', style: s.body.copyWith(color: s.tone('${t['mood_tone'] ?? 'accent'}'))),
         if (reach == Reach.there && '${t['more'] ?? ''}'.isNotEmpty) Text('${t['more']}', style: s.small),
+        version,
       ]);
       return SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
           child: LayoutBuilder(builder: (context, room) {
-            // On a short screen, as an unfolded phone, what stands below the lists takes less, so that they can be read.
+            // On a short screen, as an unfolded phone, what stands below the buttons takes less.
             final low = room.maxHeight < 760;
             final figure = Figure(mood: reach == Reach.there ? '${t['mood'] ?? 'Idle'}' : 'Offline', size: low ? 44 : 104);
             return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -60,48 +79,13 @@ class Side extends StatelessWidget {
                 LookForUpdates(pc.updates),
               ]),
               const FadingLine(),
-              if (here)
-                both(
-                  Press('New chat', () => _do(context, () => pc.ask('new_chat')), icon: Icons.add, small: true),
-                  Press('Search', () => _go(context, Search(pc)), icon: Icons.search, small: true),
-                ),
-              // Not on an older PC, and not where it is switched off there.
-              if (pc.hub['global'] case final Map<String, dynamic> global) ...[
-                const SizedBox(height: 4),
-                Press(global['new'] == true ? 'Global Chat · new' : 'Global Chat', () => _go(context, GlobalChat(pc)),
-                    on: global['new'] == true, small: true, icon: Icons.public, about: 'A public chat for everybody who has Claude HUD'),
-              ],
-              const SizedBox(height: 4),
-              Expanded(child: here ? _lists(context, s) : const SizedBox()),
+              Expanded(child: SingleChildScrollView(child: buttons)),
               if (pc.hub.list('news').any((n) => (n['number'] as int) > pc.newsSeen.value)) News(pc),
               if (waits.isNotEmpty) Queue(pc, most: low ? 90 : 170),
               Divider(height: 12, color: s.line),
-              Row(children: [
-                figure,
-                const SizedBox(width: 12),
-                Expanded(child: low ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [mood, version]) : mood),
-                if (low) settings,
-              ]),
+              Row(children: [figure, const SizedBox(width: 12), Expanded(child: mood)]),
               Divider(height: 12, color: s.line),
-              both(changes, command),
-              const SizedBox(height: 6),
-              if (low)
-                Row(children: [
-                  Expanded(child: Press('Pictures', here ? () => _go(context, Gallery(pc)) : null, about: 'Pictures and sounds: all that this conversation has')),
-                  if (project) ...[
-                    const SizedBox(width: 6),
-                    Expanded(child: Press('Project settings', here ? () => _go(context, ProjectSettings(pc)) : null, about: 'Assets, name, context limit, checks and skills')),
-                  ],
-                ])
-              else ...[
-                Press('Pictures and sounds', here ? () => _go(context, Gallery(pc)) : null, about: 'All that this conversation has'),
-                if (project) ...[
-                  const SizedBox(height: 6),
-                  Press('Project settings', here ? () => _go(context, ProjectSettings(pc)) : null, about: 'Assets, name, context limit, checks and skills'),
-                ],
-                const SizedBox(height: 6),
-                Row(children: [Expanded(child: version), settings]),
-              ],
+              Press('Settings', () => _go(context, Settings(pc)), icon: Icons.settings),
             ]);
           }),
         ),
@@ -118,8 +102,68 @@ class Side extends StatelessWidget {
   Future<void> _do(BuildContext context, Future<dynamic> Function() what) async {
     if (await attempt(context, what)) leave();
   }
+}
 
-  Widget _lists(BuildContext context, Skin s) {
+/// "Working on", the TODO list and the chats, as tabs.
+class Boards extends StatefulWidget {
+  const Boards(this.pc, {super.key, required this.leave});
+  final Pc pc;
+
+  /// Closes the panel.
+  final VoidCallback leave;
+
+  /// The tab that was open last. The chats at first: "Working on" uses the plan while it is looked at.
+  static int _at = 2;
+
+  static const _tabs = ['Working on', 'Todos', 'Chats'];
+
+  @override
+  State<Boards> createState() => _BoardsState();
+}
+
+class _BoardsState extends State<Boards> {
+  Pc get pc => widget.pc;
+  VoidCallback get leave => widget.leave;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: pc.tab,
+    builder: (context, _) {
+      final s = context.skin, t = pc.tab, at = Boards._at;
+      Widget off(String why) => Padding(padding: const EdgeInsets.all(8), child: Text(why, style: s.small));
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              for (final (n, name) in Boards._tabs.indexed) ...[
+                if (n > 0) const SizedBox(width: 4),
+                Expanded(child: Press(name, () => setState(() => Boards._at = n), on: n == at, small: true)),
+              ],
+            ]),
+            const SizedBox(height: 6),
+            Expanded(
+              child: at == 2
+                  ? _chats(context, s)
+                  : SingleChildScrollView(
+                      key: ValueKey(at),
+                      // Not on an older PC, and not where the list is hidden there.
+                      child: at == 0
+                          ? (t['work_list'] == true ? Working(pc) : off('The PC does not show this list'))
+                          : (t['todos'] != null ? Todos(pc, leave: leave) : off('The PC has no TODO list here')),
+                    ),
+            ),
+          ]),
+        ),
+      );
+    },
+  );
+
+  Future<void> _do(BuildContext context, Future<dynamic> Function() what) async {
+    if (await attempt(context, what)) leave();
+  }
+
+  Widget _chats(BuildContext context, Skin s) {
     final t = pc.tab, session = t['session'];
     final parked = t.list('parked'), saved = t.list('saved');
     return CustomScrollView(slivers: [
@@ -135,13 +179,7 @@ class Side extends StatelessWidget {
           },
         ),
       ],
-      // Not on an older PC, and not where the list is hidden there.
-      if (t['work_list'] == true) SliverToBoxAdapter(child: Working(pc)),
-      if (t['todos'] != null) SliverToBoxAdapter(child: Todos(pc, leave: leave)),
-      SliverToBoxAdapter(
-        child: _head(s, 'CHATS', !pc.chatsShut.value, () => pc.shutChats(!pc.chatsShut.value), color: s.accent),
-      ),
-      if (!pc.chatsShut.value) SliverList.builder(
+      SliverList.builder(
         itemCount: saved.length,
         itemBuilder: (context, n) {
           final c = saved[n];
@@ -225,7 +263,6 @@ class Todos extends StatefulWidget {
 
   static final _open = <String>{};
   static final _shutSections = <String>{};
-  static bool _shut = false;
 
   @override
   State<Todos> createState() => _TodosState();
@@ -313,8 +350,8 @@ class _TodosState extends State<Todos> {
     final groups = t.list('todos'), made = t['todos_made'] == true, works = t['todos_works'] == true;
     final all = groups.fold(0, (n, g) => n + (g['items'] as List).length);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _head(s, made ? 'TODO  ·  $all' : 'TODO', !Todos._shut, () => setState(() => Todos._shut = !Todos._shut), color: s.accent),
-      if (!Todos._shut) ...[
+      if (made) Text('TODO  ·  $all', style: s.small.copyWith(color: s.accent)),
+      ...[
         if (t['todos_sorted'] != true)
           ..._groups(s, groups, null)
         else

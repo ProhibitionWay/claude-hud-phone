@@ -775,180 +775,235 @@ class _SoundState extends State<Sound> {
       Press('', _tap, icon: _plays ? Icons.stop : Icons.play_arrow, color: context.skin.accent, small: true, about: 'Play ${widget.name}');
 }
 
-/// All pictures and sounds of the conversation in one place, the newest first, as the column of the PC has them.
-class Gallery extends StatefulWidget {
-  const Gallery(this.pc, {super.key});
+/// All pictures and sounds of the conversation: small ones in one column at the right, the oldest on top as on the PC,
+/// and at the left the one that was tapped, in full. Nothing is loaded in full before a tap.
+class Assets extends StatefulWidget {
+  const Assets(this.pc, {super.key, required this.shown, required this.zoomed, required this.leave});
   final Pc pc;
 
+  /// Whether the panel is on screen. The list is asked for anew each time it comes.
+  final bool shown;
+
+  /// Says that the large picture is zoomed: then a finger moves it, and does not close the panel.
+  final ValueChanged<bool> zoomed;
+  final VoidCallback leave;
+
   @override
-  State<Gallery> createState() => _GalleryState();
+  State<Assets> createState() => _AssetsState();
 }
 
-class _GalleryState extends State<Gallery> {
+class _AssetsState extends State<Assets> {
   List<Json>? _all;
   String? _why;
+
+  /// The one at the left, and all of it once it is here.
+  Json? _at;
+  Uint8List? _data;
+  String? _no;
+  String _of = '';
+  final _view = TransformationController();
+
+  Pc get pc => widget.pc;
+
+  String get _conversation => '${pc.key.value} ${pc.tab['session']}';
+
+  static String _id(Json a) => '${a['item']} ${a['what']} ${a['nth']}';
+
+  static bool _picture(Json a) => a['sound'] != true && a['video'] != true;
 
   @override
   void initState() {
     super.initState();
+    _of = _conversation;
+    pc.tab.addListener(_changed);
     _load();
   }
 
+  @override
+  void didUpdateWidget(Assets old) {
+    super.didUpdateWidget(old);
+    if (widget.shown && !old.shown) _load();
+  }
+
+  @override
+  void dispose() {
+    pc.tab.removeListener(_changed);
+    _view.dispose();
+    super.dispose();
+  }
+
+  /// Another conversation: nothing of this one stays.
+  void _changed() {
+    if (_conversation == _of) return;
+    setState(() {
+      _of = _conversation;
+      _all = _at = null;
+      _data = null;
+    });
+    widget.zoomed(false);
+    if (widget.shown) _load();
+  }
+
   Future<void> _load() async {
+    final of = _conversation;
     _why = null;
     try {
-      final all = await widget.pc.ask('assets') as List;
-      if (mounted) setState(() => _all = all.cast<Json>().reversed.toList());
+      final all = await pc.ask('assets') as List;
+      if (mounted && of == _conversation) setState(() => _all = all.cast<Json>());
     } on Refused catch (e) {
-      if (mounted) setState(() => _why = e.why);
+      if (mounted && of == _conversation) setState(() => _why = e.why);
     }
   }
 
-  Widget _tile(Skin s, Json a, List<Json> pictures) {
-    final item = a['item'] as int, n = a['nth'] as int, name = a['name'] as String?;
-    if (a['sound'] == true) {
-      return Box(
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Sound(pc: widget.pc, item: item, n: n, name: name!),
-          const SizedBox(height: 4),
-          Text(name, style: s.small, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
-        ]),
-      );
+  Future<void> _tap(Json a) async {
+    _view.value = Matrix4.identity();
+    widget.zoomed(false);
+    setState(() {
+      _at = a;
+      _data = null;
+      _no = null;
+    });
+    // A video and a sound are fetched by their own buttons.
+    if (!_picture(a)) return;
+    try {
+      final data = await _bytes(pc, '${a['what']}', a['item'] as int, a['nth'] as int);
+      if (mounted && identical(_at, a)) setState(() => _data = data);
+    } on Refused catch (e) {
+      if (mounted && identical(_at, a)) setState(() => _no = e.why);
     }
-    void open() => Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => _Pages(widget.pc, pictures, pictures.indexOf(a))));
-    // All of the tile takes the tap, not only as much of it as the picture fills.
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: open,
-      child: Box(
-        pad: const EdgeInsets.all(2),
-        child: Center(
-          child: a['video'] == true
-              ? VideoTile(
-                  pc: widget.pc,
-                  item: item,
-                  n: n,
-                  name: name!,
-                  picture: (open) => Shown(
-                      key: ValueKey('$item file $n'), pc: widget.pc, item: item, n: n, what: 'file', name: name, open: open),
-                )
-              : Shown(
-            key: ValueKey('$item ${a['what']} $n'),
-            pc: widget.pc,
-            item: item,
-            n: n,
-            what: '${a['what']}',
-            name: name,
-            open: open,
-          ),
+  }
+
+  Widget _small(Skin s, Json a) {
+    final item = a['item'] as int, n = a['nth'] as int, name = a['name'] as String?;
+    final on = _at != null && _id(_at!) == _id(a);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _tap(a),
+        child: Container(
+          key: ValueKey('tile ${_id(a)}'),
+          constraints: const BoxConstraints(minHeight: 60),
+          padding: const EdgeInsets.all(2),
+          decoration: s.boxed(s.card, on ? s.accent : s.line),
+          alignment: Alignment.center,
+          child: a['sound'] == true
+              ? Column(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.music_note, color: s.accent),
+                  Text('$name', style: s.small, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
+                ])
+              : Stack(alignment: Alignment.center, children: [
+                  Shown(
+                    key: ValueKey('$_of ${_id(a)}'),
+                    pc: pc,
+                    item: item,
+                    n: n,
+                    what: '${a['what']}',
+                    name: name,
+                    open: () => _tap(a),
+                  ),
+                  if (a['video'] == true) IgnorePointer(child: Icon(Icons.play_circle, color: s.accent)),
+                ]),
         ),
       ),
     );
   }
 
+  Widget _large(Skin s) {
+    Widget says(String text) =>
+        Center(child: Padding(padding: const EdgeInsets.all(10), child: Text(text, style: s.small, textAlign: TextAlign.center)));
+    final a = _at;
+    if (a == null) return says('Tap a picture at the right');
+    final item = a['item'] as int, n = a['nth'] as int, name = a['name'] as String?;
+    if (a['sound'] == true) {
+      return Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Sound(key: ValueKey(_id(a)), pc: pc, item: item, n: n, name: '$name'),
+          const SizedBox(height: 6),
+          Text('$name', style: s.small, textAlign: TextAlign.center),
+        ]),
+      );
+    }
+    if (a['video'] == true) {
+      return Center(
+        child: VideoTile(
+          key: ValueKey(_id(a)),
+          pc: pc,
+          item: item,
+          n: n,
+          name: '$name',
+          picture: (open) => Shown(pc: pc, item: item, n: n, what: 'file', name: name, open: open),
+        ),
+      );
+    }
+    if (_no != null) {
+      return Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        says(_no!),
+        Press('Try again', () => _tap(a), small: true),
+      ]);
+    }
+    // Until it is there, the small one.
+    final data = _data, picture = data ?? Shown._kept['$_of ${a['item']} ${a['what']} ${a['nth']}'];
+    return Stack(children: [
+      if (picture != null)
+        InteractiveViewer(
+          key: ValueKey('large ${_id(a)}'),
+          transformationController: _view,
+          maxScale: 8,
+          onInteractionEnd: (_) => widget.zoomed(_view.value.getMaxScaleOnAxis() > 1.01),
+          child: SizedBox.expand(
+            child: Image.memory(
+              picture,
+              fit: BoxFit.contain,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => says("This picture can't be shown here"),
+            ),
+          ),
+        ),
+      if (data == null) const Center(child: Busy()),
+      if (data != null)
+        Positioned(
+          left: 6,
+          bottom: 6,
+          child: Press('Save', () => FilePicker.saveFile(fileName: name ?? 'picture.png', bytes: data), small: true),
+        ),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.skin, all = _all;
-    final pictures = [for (final a in all ?? const <Json>[]) if (a['sound'] != true && a['video'] != true) a];
-    return Over(
-      title: 'Pictures and sounds',
-      child: _why != null
-          ? Padding(padding: const EdgeInsets.all(10), child: Text(_why!, style: s.small))
-          : all == null
-          ? const Center(child: Busy())
-          : all.isEmpty
-          ? Center(child: Text('This conversation has none yet', style: s.small))
-          : GridView.builder(
-              padding: const EdgeInsets.all(8),
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 140, mainAxisSpacing: 6, crossAxisSpacing: 6),
-              itemCount: all.length,
-              itemBuilder: (context, i) => _tile(s, all[i], pictures),
-            ),
-    );
-  }
-}
-
-/// One picture large, a swipe to the next.
-class _Pages extends StatefulWidget {
-  const _Pages(this.pc, this.all, this.at);
-  final Pc pc;
-  final List<Json> all;
-  final int at;
-
-  @override
-  State<_Pages> createState() => _PagesState();
-}
-
-class _PagesState extends State<_Pages> {
-  late final _pages = PageController(initialPage: widget.at);
-  late int _at = widget.at;
-  final _data = <int, Uint8List>{};
-  final _why = <int, String>{};
-  final _asked = <int>{};
-
-  /// A zoomed picture is moved by the finger, not turned over.
-  final _view = TransformationController();
-  bool _zoomed = false;
-
-  @override
-  void dispose() {
-    _pages.dispose();
-    _view.dispose();
-    super.dispose();
-  }
-
-  Future<void> _load(int i) async {
-    if (!_asked.add(i)) return;
-    final a = widget.all[i];
-    try {
-      final data = await _bytes(widget.pc, '${a['what']}', a['item'] as int, a['nth'] as int);
-      if (mounted) setState(() => _data[i] = data);
-    } on Refused catch (e) {
-      if (mounted) setState(() => _why[i] = e.why);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.skin, data = _data[_at], name = widget.all[_at]['name'] as String?;
-    return Over(
-      title: '${_at + 1} of ${widget.all.length}${name == null ? '' : '  $name'}',
-      actions: [
-        if (data != null) Press('Save', () => FilePicker.saveFile(fileName: name ?? 'picture.png', bytes: data), small: true),
-      ],
-      child: PageView.builder(
-        controller: _pages,
-        physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
-        itemCount: widget.all.length,
-        onPageChanged: (i) => setState(() {
-          _at = i;
-          _view.value = Matrix4.identity();
-        }),
-        itemBuilder: (context, i) {
-          _load(i);
-          final picture = _data[i];
-          if (_why[i] != null) return Center(child: Text(_why[i]!, style: s.small));
-          if (picture == null) return const Center(child: Busy());
-          return InteractiveViewer(
-            transformationController: i == _at ? _view : null,
-            panEnabled: _zoomed,
-            maxScale: 8,
-            onInteractionEnd: (_) {
-              final zoomed = _view.value.getMaxScaleOnAxis() > 1.01;
-              if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
-            },
-            child: SizedBox.expand(
-              child: Image.memory(
-                picture,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) => Center(child: Text("This picture can't be shown here", style: s.small)),
-              ),
-            ),
-          );
-        },
-      ),
+    return SafeArea(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const SizedBox(width: 10),
+          Expanded(child: Text('Pictures and sounds', style: s.head)),
+          IconButton(tooltip: 'Close', icon: Icon(Icons.close, color: s.dim), onPressed: widget.leave),
+        ]),
+        const FadingLine(),
+        Expanded(
+          child: _why != null
+              ? Padding(padding: const EdgeInsets.all(10), child: Text(_why!, style: s.small))
+              : all == null
+              ? const Center(child: Busy())
+              : all.isEmpty
+              ? Center(child: Text('This conversation has none yet', style: s.small))
+              : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Expanded(child: _large(s)),
+                  VerticalDivider(width: 1, color: s.line),
+                  SizedBox(
+                    width: 104,
+                    // From the bottom: it opens at the newest.
+                    child: ListView.builder(
+                      reverse: true,
+                      padding: const EdgeInsets.all(6),
+                      itemCount: all.length,
+                      itemBuilder: (context, i) => _small(s, all[all.length - 1 - i]),
+                    ),
+                  ),
+                ]),
+        ),
+      ]),
     );
   }
 }

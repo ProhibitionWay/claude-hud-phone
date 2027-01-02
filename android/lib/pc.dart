@@ -142,8 +142,6 @@ class Pc {
   /// The look the owner has chosen here. Null: that of the PC.
   Look? ownLook;
 
-  /// The chats in the side panel are folded away.
-  final chatsShut = ValueNotifier(false);
   /// The number of the newest note of "What's new" that was dismissed on this phone.
   final newsSeen = ValueNotifier(0);
 
@@ -175,7 +173,6 @@ class Pc {
     flatJarvis.value = await store.read('jarvis') == 'flat';
     flatClawd.value = await store.read('clawd') == 'flat';
     flatCyber.value = await store.read('cyber') == 'flat';
-    chatsShut.value = await store.read('chats') == 'shut';
     newsSeen.value = int.tryParse(await store.read('news') ?? '') ?? 0;
     lock.value = await store.read('lock') != 'off';
     stay.value = switch (await store.read('stay')) { 'on' => true, 'off' => false, _ => null };
@@ -222,11 +219,6 @@ class Pc {
   void dismissNews(int newest) {
     newsSeen.value = newest;
     store.write('news', '$newest');
-  }
-
-  void shutChats(bool on) {
-    chatsShut.value = on;
-    store.write('chats', on ? 'shut' : null);
   }
 
   void lockWith(bool on) {

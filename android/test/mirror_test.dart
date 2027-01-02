@@ -37,7 +37,9 @@ void main() {
         {'name': 'Sound', 'items': [item('One', 1, 'fresh'), item('Two', 2, 'fresh'), item('Three', 3, 'old')]},
       ],
     });
-    await t.tap(find.byTooltip('Side panel'));
+    await t.fling(find.byType(Scaffold), const Offset(200, 0), 900);
+    await settle(t);
+    await t.tap(find.text('Todos'));
     await settle(t);
     expect(find.text('Fresh TODOs  ·  2'), findsOneWidget);
     expect(find.text('Expired TODOs  ·  0'), findsOneWidget);

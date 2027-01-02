@@ -8,7 +8,7 @@ import 'fake.dart';
 const _dot = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
 void main() {
-  testWidgets('the gallery has all pictures and sounds, and a swipe goes to the next picture', (t) async {
+  testWidgets('a swipe to the left opens the pictures, and one is loaded in full only by a tap', (t) async {
     final pc = await open(t);
     fake.answers = (what) => switch (what['do']) {
       'assets' => [
@@ -19,17 +19,30 @@ void main() {
       'more' => {'name': 'cat.png', 'data': _dot},
       _ => null,
     };
-    Navigator.of(t.element(find.byType(Scaffold).first)).push(MaterialPageRoute<void>(builder: (_) => Gallery(pc)));
+    List<Json> full() => fake.said.where((v) => v['do'] == 'more' && v['small'] != true).toList();
+    await t.fling(find.byType(Scaffold), const Offset(-200, 0), 900);
     await settle(t);
     expect(find.text('meow.wav'), findsOneWidget);
     expect(find.byType(Shown), findsNWidgets(2));
-    // The newest first: the named one.
-    await t.tapAt(t.getCenter(find.byType(Shown).first));
+    expect(find.text('Tap a picture at the right'), findsOneWidget);
+    expect(full(), isEmpty);
+    // The oldest on top, the newest at the bottom.
+    Finder tile(String id) => find.byKey(ValueKey('tile $id'));
+    expect(t.getCenter(tile('1 picture 0')).dy, lessThan(t.getCenter(tile('3 file 0')).dy));
+    await t.tap(tile('2 file 0'));
     await settle(t);
-    expect(find.text('1 of 2  cat.png'), findsOneWidget);
-    await t.fling(find.byType(PageView), const Offset(-300, 0), 1000);
+    expect([for (final v in full()) v['item']], [2]);
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    expect(find.text('Save'), findsOneWidget);
+
+    // Shut by a swipe back, and what was open is still there, without asking for it again.
+    await t.fling(find.byType(InteractiveViewer), const Offset(200, 0), 900);
     await settle(t);
-    expect(find.text('2 of 2'), findsOneWidget);
+    expect(find.byType(InteractiveViewer), findsNothing);
+    await t.fling(find.byType(Scaffold), const Offset(-200, 0), 900);
+    await settle(t);
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    expect(full().length, 1);
     await end(t, pc);
   });
 }

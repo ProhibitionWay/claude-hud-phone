@@ -1,5 +1,5 @@
 /// "Working on", as above the chat on the PC: the project's tasks, done or open. The PC has Haiku write the list, and only
-/// while somebody looks: here, while it is open.
+/// while somebody looks: here, while its tab is open.
 library;
 
 import 'dart:async';
@@ -12,9 +12,6 @@ import 'pc.dart';
 class Working extends StatefulWidget {
   const Working(this.pc, {super.key});
   final Pc pc;
-
-  /// Folded at first: to open it uses the plan.
-  static bool _open = false;
 
   @override
   State<Working> createState() => _WorkingState();
@@ -43,7 +40,7 @@ class _WorkingState extends State<Working> {
 
   Future<void> _look() async {
     final life = WidgetsBinding.instance.lifecycleState;
-    if (!mounted || !Working._open || _asking || pc.reach.value != Reach.there) return;
+    if (!mounted || _asking || pc.reach.value != Reach.there) return;
     if (life != null && life != AppLifecycleState.resumed) return;
     _asking = true;
     final of = pc.key.value;
@@ -70,20 +67,7 @@ class _WorkingState extends State<Working> {
     final tasks = (list?['tasks'] as List? ?? const []).cast<Json>();
     final steps = (list?['steps'] as List? ?? const []).cast<String>();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      InkWell(
-        onTap: () {
-          setState(() => Working._open = !Working._open);
-          _look();
-        },
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
-          child: Row(children: [
-            Icon(Working._open ? Icons.arrow_drop_down : Icons.arrow_right, color: s.dim),
-            Text('WORKING ON', style: s.small.copyWith(color: s.accent)),
-          ]),
-        ),
-      ),
-      if (Working._open) ...[
+      ...[
         if (list?['now'] == null) for (final step in steps) _step(s, step),
         // The newest on top, with Claude's last steps under the one it is at.
         for (var n = tasks.length - 1; n >= 0; n--) ...[

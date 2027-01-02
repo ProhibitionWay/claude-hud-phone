@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:claude_hud_phone/items.dart';
 import 'package:claude_hud_phone/video.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,7 +12,7 @@ import 'fake.dart';
 const _dot = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
 void main() {
-  testWidgets('a video is in the gallery, comes in pieces and goes to the player', (t) async {
+  testWidgets('a video is among the pictures, comes in pieces and goes to the player', (t) async {
     final pc = await open(t);
     String? played;
     List<int>? bytes;
@@ -32,7 +31,9 @@ void main() {
       'more' when what['from'] == 3 => {'size': 5, 'data': base64Encode([4, 5])},
       _ => null,
     };
-    Navigator.of(t.element(find.byType(Scaffold).first)).push(MaterialPageRoute<void>(builder: (_) => Gallery(pc)));
+    await t.fling(find.byType(Scaffold), const Offset(-200, 0), 900);
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('tile 3 file 0')));
     await settle(t);
     expect(find.byType(VideoTile), findsOneWidget);
     await t.tap(find.byType(VideoTile));

@@ -8,7 +8,8 @@ on the PC. It talks to the **window** of Claude HUD, so that has to be open ther
 - `crates/claude-looks`: colours and figures of the three looks. PC and phone draw with it.
 - `crates/claude-phone`: both as a library for Dart (`phone_start`, `phone_news`, `phone_say`, `phone_free`, `phone_end`, `phone_colors`, `phone_figure`, `phone_drop`).
 - `android/lib`: `line.dart` the library, `pc.dart` what is known of the PC, `home.dart` tabs and conversation, `items.dart` one message or step, `around.dart` status,
-  questions, bars, `field.dart` the message field, `side.dart` the side panel, `background.dart` staying connected and notifications, `pages.dart` new tab, search, changes, settings, pairing, `look.dart` the looks.
+  questions, bars, `field.dart` the message field, `side.dart` the side panel and the lists, `swipe.dart` the swipes (to the right on the chat: "Working on", "Todos" and "Chats" as tabs; to the left: pictures and
+  sounds, one column of small ones with the oldest on top, the tapped one large beside it, nothing loaded in full before the tap), `background.dart` staying connected and notifications, `pages.dart` new tab, search, changes, settings, pairing, `look.dart` the looks.
 - On the PC (in Claude HUD): `phone.rs`, `app/phone.rs`, `window/phone.rs`.
 
 ## Pairing
@@ -37,7 +38,7 @@ PC to phone, only what has changed: `hello{address}`, `hub{set:{tabs[{key,name,s
 
 Phone to PC, `{"n","do","key",…}`, each gets an `answer`: see, projects, open, chat, close{sure}, say{text,pictures}, stop, go_on, answer{id,value,reason,answers}, new_chat, new_tab, end_chat{at,sure},
 resume, unpark, model, effort, mode, auto, detail{value}, settings{look}, set{id,value}, agents{on}, send_now, take_back, stop_task, ask_idle (an `answer` whose id is `later:<question>` answers one for later before it is asked), timed{text,when|idle}, timed_now, timed_drop, timed_up, timed_down,
-work (answers `{tasks[{text,done}],now,steps,asking}`, asked only while "Working on" is open), compact, global{mark,more}, global_join{name}, global_say{text,post?}, global_react{post,emoji}, global_vote{post}, todo{group,title,line,tidy,quick}, todo_make{over}, cleanup, rewind{item}, rewind_choose, earlier, more{what,item,nth,small}, files, assets, diff, search{text,all}, upload{name,data}.
+work (answers `{tasks[{text,done}],now,steps,asking}`, asked only while the "Working on" tab is open), compact, global{mark,more}, global_join{name}, global_say{text,post?}, global_react{post,emoji}, global_vote{post}, todo{group,title,line,tidy,quick}, todo_make{over}, cleanup, rewind{item}, rewind_choose, earlier, more{what,item,nth,small}, files, assets, diff, search{text,all}, upload{name,data}.
 
 `more` with `small`: a picture as a thumbnail (400 pixels, some kilobytes; `claude_media::thumbnail`). The app shows only these in the conversation and gets the whole picture after a tap.
 A video Claude has sent: `more{what:file,small}` gives a frame of it as a thumbnail, and `more{what:file,from}` gives `{size,data}`, 2 MB from that place on.
