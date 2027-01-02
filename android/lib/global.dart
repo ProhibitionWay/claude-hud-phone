@@ -13,7 +13,7 @@ import 'parts.dart';
 import 'pc.dart';
 
 const _quick = ['👍', '👎', '❤️', '😂', '😮', '😢'];
-const _warning = 'Public chat, share nothing private. Encrypted enough to be convenient. Messages last 24 hours. Ask Claude about Global Chat for more.';
+const _warning = 'Public chat, share nothing private. Encrypted enough to be convenient. Messages last 24 hours. Ask Claude about Global Chat for more info.';
 const _longest = 500;
 
 class GlobalChat extends StatefulWidget {
