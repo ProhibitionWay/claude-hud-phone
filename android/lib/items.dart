@@ -43,6 +43,22 @@ List<List<Json>> unitsOf(List<Json> items) {
   return all;
 }
 
+/// The steps of a run of work by their kind, as `plain::kinds`.
+List<List<Json>> kindsOf(Iterable<Json> tools) {
+  final all = <String, List<Json>>{};
+  for (final t in tools) {
+    final kind = switch (t['name']) {
+      'PowerShell' => 'Bash',
+      'Write' || 'MultiEdit' || 'NotebookEdit' => 'Edit',
+      'Glob' => 'Grep',
+      'Task' => 'Agent',
+      final other => '$other',
+    };
+    (all[kind] ??= []).add(t);
+  }
+  return all.values.toList();
+}
+
 /// "Ran 2 shell commands, read 1 file", as `plain::told`.
 String toldSteps(Iterable<String> names) {
   final kinds = <(String, String, String), int>{};
@@ -50,6 +66,7 @@ String toldSteps(Iterable<String> names) {
     final kind = switch (name) {
       'Bash' || 'PowerShell' => ('ran', 'shell command', 'shell commands'),
       'Read' => ('read', 'file', 'files'),
+      'Edit' || 'Write' || 'MultiEdit' || 'NotebookEdit' => ('made', 'file edit', 'file edits'),
       'Grep' || 'Glob' => ('searched for', 'pattern', 'patterns'),
       'WebSearch' => ('searched the web', 'time', 'times'),
       'WebFetch' => ('fetched', 'page', 'pages'),
@@ -85,32 +102,34 @@ class Unit extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = context.skin;
     final detail = pc.tab['detail'];
     final normal = detail == 'Normal' || detail == null;
     final tools = items.where((i) => i['k'] == 'tool').toList();
     if (tools.length < 2 || detail == 'Everything') {
-      final seen = items.where((i) => !normal || i['k'] != 'thinking').toList();
+      final all = detail == 'Everything';
+      final seen = items.where((i) => (!normal || i['k'] != 'thinking') && (all || i['hide'] != true)).toList();
       if (seen.isEmpty) return const SizedBox();
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [for (final i in seen) _item(i)],
       );
     }
-    final id = 'u${items.first['i']}';
+    // A line for each kind of work.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final these in kindsOf(tools))
+          if (these.length == 1) _item(these.first) else _kind(context, these),
+      ],
+    );
+  }
+
+  Widget _kind(BuildContext context, List<Json> these) {
+    final s = context.skin;
+    final id = 'u${these.first['i']}';
     final open = opened.isOpen(id);
-    final names = tools.map((t) => t['name'] as String);
-    final String title;
-    if (s.terminal) {
-      title = toldSteps(names);
-    } else {
-      final count = <String, int>{};
-      for (final n in names) {
-        count[n] = (count[n] ?? 0) + 1;
-      }
-      final list = count.entries.map((e) => e.value > 1 ? '${e.key} ×${e.value}' : e.key).join(', ');
-      title = '${tools.length} steps: $list';
-    }
+    final failed = these.where((t) => t['outcome'] == 'Failed').length;
+    final title = '${toldSteps(these.map((t) => t['name'] as String))}${failed > 0 ? ' · $failed failed' : ''}';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(
@@ -122,11 +141,11 @@ class Unit extends StatelessWidget {
               padding: const EdgeInsets.only(left: 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [for (final i in items) _item(i)],
+                children: [for (final i in these) _item(i)],
               ),
             )
           else
-            for (final t in tools)
+            for (final t in these)
               if ((t['pictures'] as int? ?? 0) > 0 || t['files'] != null) Sent(t, pc),
         ],
       ),
@@ -242,7 +261,17 @@ class One extends StatelessWidget {
         }
         return Box(line: s.accent.withValues(alpha: 0.5), child: inside);
       case 'text':
-        return s.terminal ? Beside('●', s.strong, Markdown(_text)) : Markdown(_text);
+        final proof = item['proof'] as String?;
+        final Widget reply = proof == null || all
+            ? Markdown(_text)
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Markdown(item['body'] as String),
+                  ..._folded(context, 'proof', Markdown(proof), s.dim, false),
+                ],
+              );
+        return s.terminal ? Beside('●', s.strong, reply) : reply;
       case 'thinking':
         final id = 'i$_at';
         final open = opened.isOpen(id, usual: all);
@@ -259,6 +288,7 @@ class One extends StatelessWidget {
         );
         return s.terminal ? Beside('✻', s.dim, inside) : inside;
       case 'note':
+        if (item['hide'] == true && !all) return const SizedBox();
         final said = Text(_text, style: (s.terminal ? s.body : s.small).copyWith(color: item['error'] == true ? s.bad : s.dim));
         if (item['fold'] case final String title) {
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: _folded(context, title, said, s.dim, all));
@@ -301,7 +331,7 @@ class Step extends StatelessWidget {
       _ => s.terminal && outcome == 'Running' ? s.dim : s.warn,
     };
     final id = 'i${item['i']}';
-    final open = opened.isOpen(id, usual: all || item['old'] != null);
+    final open = opened.isOpen(id, usual: all);
     final name = _of('name') ?? '', about = _of('about') ?? '';
     void tap() => opened.toggle(id);
     final body = open ? _whole(context) : _gist(context);
